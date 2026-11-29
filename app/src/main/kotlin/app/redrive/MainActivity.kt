@@ -1,0 +1,165 @@
+package app.redrive
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.IntentCompat
+import app.redrive.storage.Backends
+import app.redrive.storage.LocalIndex
+import app.redrive.storage.SecureStore
+import app.redrive.storage.githubBackend
+import app.redrive.sync.CameraQueue
+import app.redrive.sync.Sync
+import app.redrive.sync.SyncPrefs
+import app.redrive.telegram.Telegram
+import app.redrive.ui.AccountsScreen
+import app.redrive.ui.HomeScreen
+import app.redrive.ui.SetupScreen
+import app.redrive.ui.SyncScreen
+import app.redrive.ui.TelegramLoginScreen
+import app.redrive.ui.theme.ReDriveTheme
+import app.redrive.widget.ReCameraWidget
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class Screen { Browser, Accounts, Telegram, GitHub, Sync }
+
+class MainActivity : ComponentActivity() {
+    /** Files shared into reDrive from other apps, waiting to be uploaded. */
+    private var shared by mutableStateOf<List<Uri>>(emptyList())
+
+    private fun handleShare(intent: Intent?) {
+        intent ?: return
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+                .ifEmpty {
+                    // Plain text shares (links, notes) become a .txt file.
+                    intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->
+                        val dir = File(cacheDir, "shared").apply { mkdirs() }
+                        val f = File(dir, "Note ${SimpleDateFormat("yyyy-MM-dd HHmmss", Locale.US).format(Date())}.txt")
+                        f.writeText(text)
+                        listOf(Uri.fromFile(f))
+                    } ?: emptyList()
+                }
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList()
+        }
+        if (uris.isNotEmpty()) shared = shared + uris
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleShare(intent)
+        // Kick the reCamera outbox in case shots are still waiting (e.g. after a reboot).
+        if (CameraQueue.pending(this).isNotEmpty()) CameraQueue.enqueue(this)
+        ReCameraWidget.update(this)
+        val store = SecureStore(this)
+        val index = LocalIndex(this)
+        setContent {
+            ReDriveTheme {
+                Surface(Modifier.fillMaxSize()) {
+                  Box(Modifier.safeDrawingPadding()) {
+                    var gh by remember { mutableStateOf(store.githubBackend()) }
+                    var tgEnabled by remember { mutableStateOf(store.get("tg_enabled") == "1") }
+                    var channels by remember { mutableStateOf<Telegram.Channels?>(null) }
+                    var screen by remember {
+                        mutableStateOf(if (gh != null || tgEnabled) Screen.Browser else Screen.Accounts)
+                    }
+                    val auth by Telegram.auth.collectAsState()
+
+                    // A previously connected Telegram account resumes silently; channels are looked up once it is ready.
+                    LaunchedEffect(tgEnabled) { if (tgEnabled) Telegram.start(this@MainActivity) }
+                    LaunchedEffect(tgEnabled, auth) {
+                        if (tgEnabled && auth is Telegram.Auth.Ready && channels == null) {
+                            channels = runCatching { Telegram.ensureChannels() }.getOrNull()
+                        }
+                    }
+
+                    val router = remember(gh, channels) { Backends.router(gh, channels) }
+                    fun leaveIfEmpty() {
+                        if (gh == null && !tgEnabled) {
+                            Sync.cancelAll(this@MainActivity)
+                            SyncPrefs.setGallery(store, false)
+                            SyncPrefs.setFolders(store, emptyList())
+                            index.clear()
+                        }
+                    }
+
+                    BackHandler(enabled = screen == Screen.Accounts && router != null) { screen = Screen.Browser }
+
+                    when (screen) {
+                        Screen.Browser ->
+                            if (router != null) {
+                                HomeScreen(
+                                    router, index, store,
+                                    sharedUris = shared, onSharesHandled = { shared = emptyList() },
+                                    onAccounts = { screen = Screen.Accounts },
+                                    onOpenSync = { screen = Screen.Sync },
+                                )
+                            } else if (!tgEnabled) {
+                                screen = Screen.Accounts
+                            } else {
+                                app.redrive.ui.ConnectingScreen(auth) { screen = Screen.Accounts }
+                            }
+                        Screen.Sync -> SyncScreen(index, store) { screen = Screen.Browser }
+                        Screen.Accounts -> AccountsScreen(
+                            telegramConnected = tgEnabled,
+                            githubConnected = gh != null,
+                            onTelegram = { screen = Screen.Telegram },
+                            onTelegramLogout = {
+                                Telegram.logout(); tgEnabled = false; channels = null; leaveIfEmpty()
+                            },
+                            onGitHub = { screen = Screen.GitHub },
+                            onGitHubDisconnect = {
+                                listOf("gh_owner", "gh_repo", "gh_branch", "gh_token").forEach(store::remove)
+                                gh = null; leaveIfEmpty()
+                            },
+                            onDone = if (gh != null || tgEnabled) ({ screen = Screen.Browser }) else null,
+                        )
+                        Screen.Telegram -> TelegramLoginScreen(
+                            onReady = {
+                                store.put("tg_enabled", "1")
+                                tgEnabled = true
+                                screen = Screen.Browser
+                            },
+                            onBack = { screen = Screen.Accounts },
+                        )
+                        Screen.GitHub -> SetupScreen(store, onBack = { screen = Screen.Accounts }) { owner, repo, branch, token ->
+                            store.put("gh_owner", owner)
+                            store.put("gh_repo", repo)
+                            store.put("gh_branch", branch)
+                            store.put("gh_token", token)
+                            gh = store.githubBackend()
+                            screen = Screen.Browser
+                        }
+                    }
+                  }
+                }
+            }
+        }
+    }
+}
