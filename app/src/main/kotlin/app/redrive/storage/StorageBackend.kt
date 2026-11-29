@@ -12,6 +12,10 @@ data class Entry(
     val source: String = "",
     /** Backend-specific handle (Telegram: "chatId:messageId:fileId"). */
     val ref: String? = null,
+    /** When the photo/video was taken (ms), or when it was uploaded if unknown; 0 = unknown. */
+    val taken: Long = 0,
+    /** "lat,lon" from the photo's EXIF, if it had a location. */
+    val geo: String? = null,
 ) {
     val id: String get() = "$source|$path|${ref ?: sha ?: ""}|$isDir"
 

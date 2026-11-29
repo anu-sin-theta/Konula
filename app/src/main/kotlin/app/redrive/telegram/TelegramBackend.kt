@@ -61,7 +61,14 @@ class TelegramBackend(override val id: String, private val chatId: Long) : Stora
                 val info = fileInfo(m) ?: continue
                 val path = parsePath(info.caption) ?: "Unsorted/${info.name}"
                 val size = info.file.size.takeIf { it > 0 } ?: info.file.expectedSize
-                files += Entry(path.substringAfterLast('/'), path, false, size, null, id, "$chatId:${m.id}:${info.file.id}:${info.thumb}")
+                val lines = info.caption.lineSequence()
+                val taken = lines.firstOrNull { it.startsWith("taken:") }?.removePrefix("taken:")?.trim()?.toLongOrNull()
+                    ?: (m.date * 1000L)
+                val geo = info.caption.lineSequence().firstOrNull { it.startsWith("geo:") }?.removePrefix("geo:")?.trim()
+                files += Entry(
+                    path.substringAfterLast('/'), path, false, size, null, id,
+                    "$chatId:${m.id}:${info.file.id}:${info.thumb}", taken, geo,
+                )
             }
             from = msgs.last().id
         }
@@ -90,6 +97,13 @@ class TelegramBackend(override val id: String, private val chatId: Long) : Stora
         val p = path.trim('/')
         val old = scanned().files.firstOrNull { it.path == p }
         val thumb = withContext(Dispatchers.IO) { Thumbnails.make(file) }
+        // When and where it was shot travels in the caption, so smart search works from any phone.
+        val meta = withContext(Dispatchers.IO) { app.redrive.smart.MediaMeta.read(file) }
+        val caption = buildString {
+            append("path:$p")
+            if (meta.taken > 0) append("\ntaken:${meta.taken}")
+            meta.geo?.let { append("\ngeo:$it") }
+        }
         val content = TdApi.InputMessageDocument(
             // Sent as a document with type detection off so photos/videos keep their original quality;
             // our own small JPEG thumbnail makes them previewable in the grid.
@@ -98,7 +112,7 @@ class TelegramBackend(override val id: String, private val chatId: Long) : Stora
                 thumb?.let { TdApi.InputThumbnail(TdApi.InputFileLocal(it.file.absolutePath), it.width, it.height) },
                 true,
             ),
-            TdApi.FormattedText("path:$p", emptyArray<TdApi.TextEntity>()),
+            TdApi.FormattedText(caption, emptyArray<TdApi.TextEntity>()),
         )
         try {
             Telegram.sendAndAwait(chatId, content)
@@ -143,8 +157,12 @@ class TelegramBackend(override val id: String, private val chatId: Long) : Stora
         require(!entry.isDir) { "Folders can't be renamed yet" }
         val p = newPath.trim('/')
         if (scanned().files.any { it.path == p }) error("A file with that name already exists")
+        val extra = buildString {
+            if (entry.taken > 0) append("\ntaken:${entry.taken}")
+            entry.geo?.let { append("\ngeo:$it") }
+        }
         Telegram.callRetry(
-            TdApi.EditMessageCaption(chatId, msgId(entry), null, TdApi.FormattedText("path:$p", emptyArray<TdApi.TextEntity>()), false)
+            TdApi.EditMessageCaption(chatId, msgId(entry), null, TdApi.FormattedText("path:$p$extra", emptyArray<TdApi.TextEntity>()), false)
         )
         cache = null
     }

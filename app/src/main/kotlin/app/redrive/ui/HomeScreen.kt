@@ -6,7 +6,21 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.material.icons.rounded.Settings
+import app.redrive.smart.SmartModel
+import app.redrive.smart.SmartPrefs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -28,6 +42,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,11 +118,15 @@ import app.redrive.storage.Entry
 import app.redrive.storage.LocalIndex
 import app.redrive.storage.Router
 import app.redrive.storage.SecureStore
+import app.redrive.smart.SmartIndex
+import app.redrive.smart.SmartSearch
+import app.redrive.smart.SmartWorker
 import app.redrive.sync.SyncPrefs
 import app.redrive.telegram.Telegram
 import app.redrive.ui.theme.BrandGradient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -131,7 +150,7 @@ fun HomeScreen(
     store: SecureStore,
     sharedUris: List<Uri>,
     onSharesHandled: () -> Unit,
-    onAccounts: () -> Unit,
+    onSettings: () -> Unit,
     onOpenSync: () -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -160,6 +179,12 @@ fun HomeScreen(
     var saving by remember { mutableStateOf<Entry?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
     val transfers by Telegram.transfers.collectAsState()
+    val smartIndex = remember { SmartIndex(ctx) }
+    var askModel by remember { mutableStateOf(!SmartModel.ready(ctx) && !SmartPrefs.consented(store)) }
+    val gridState = rememberLazyGridState()
+    val fabExpanded by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
+    var smart by remember { mutableStateOf<SmartSearch.Result?>(null) }
+    var smartNote by remember { mutableStateOf<String?>(null) }
 
     suspend fun reindex() {
         try {
@@ -198,6 +223,7 @@ fun HomeScreen(
         }
         reindex()
         refresh++
+        SmartWorker.kick(ctx)
     }
 
     LaunchedEffect(Unit) {
@@ -222,6 +248,26 @@ fun HomeScreen(
         }
     }
 
+    // Smart search: meaning, place and date, ranked on the phone. Older months are fetched from GitHub on demand.
+    LaunchedEffect(query) {
+        smart = null
+        smartNote = null
+        val q = query.trim()
+        if (q.length < 2) return@LaunchedEffect
+        delay(400)
+        try {
+            smart = SmartSearch.search(ctx, smartIndex, q)
+            smartNote = "Looking through older photos…"
+            if (SmartSearch.loadOlder(ctx, smartIndex)) smart = SmartSearch.search(ctx, smartIndex, q)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            smartNote = "Smart search: ${e.message}"
+            return@LaunchedEffect
+        }
+        smartNote = null
+    }
+
     // Files shared into reDrive from other apps land in Inbox.
     LaunchedEffect(sharedUris) {
         if (sharedUris.isNotEmpty()) {
@@ -243,6 +289,7 @@ fun HomeScreen(
         if (ok && f != null) run("Uploading photo…") {
             try { backend.upload(join("Camera", f.name), f) } finally { f.delete() }
             reindex(); refresh++
+            SmartWorker.kick(ctx)
             snackbar.showSnackbar("Photo saved to Camera")
         }
     }
@@ -277,7 +324,12 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            if (searching) {
+          AnimatedContent(
+              targetState = searching,
+              transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+              label = "topbar",
+          ) { isSearching ->
+            if (isSearching) {
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 TopAppBar(
@@ -307,28 +359,35 @@ fun HomeScreen(
                     },
                     title = {
                         Column {
-                            Text(
-                                category?.label ?: path.substringAfterLast('/').ifEmpty { "reDrive" },
-                                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            )
+                            AnimatedContent(
+                                targetState = category?.label ?: path.substringAfterLast('/').ifEmpty { "reDrive" },
+                                transitionSpec = {
+                                    (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
+                                },
+                                label = "title",
+                            ) { title ->
+                                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                             if (path.contains('/')) {
                                 Text("/$path", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     },
                     actions = {
-                        IconButton({ searching = true }) { Icon(Icons.Rounded.Search, "Search") }
+                        if (!atRoot) IconButton({ searching = true }) { Icon(Icons.Rounded.Search, "Search") }
                         IconButton({ grid = !grid; store.put("view_grid", if (grid) "1" else "0") }) {
                             Icon(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, "Change view")
                         }
-                        IconButton(onAccounts) { Icon(Icons.Rounded.ManageAccounts, "Accounts") }
+                        IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                     },
                 )
             }
+          }
         },
         floatingActionButton = {
             if (!searching && category == null) {
                 ExtendedFloatingActionButton(
+                    expanded = fabExpanded,
                     onClick = { showCreate = true },
                     icon = { Icon(Icons.Rounded.Add, null) },
                     text = { Text("New") },
@@ -355,20 +414,25 @@ fun HomeScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(if (grid) 10.dp else 2.dp),
+                    state = gridState,
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
                     if (atRoot) {
-                        item(span = full) { StorageCard(stats) }
-                        item(span = full) { BackupCard(store, onOpenSync) }
+                        item(span = full) { SearchPill({ searching = true }, Modifier.appear(0)) }
+                        item(span = full) { Box(Modifier.appear(70)) { StorageCard(stats) } }
+                        item(span = full) { Box(Modifier.appear(140)) { BackupCard(store, onOpenSync) } }
                     }
                     if (path.isEmpty() && query.isBlank()) {
-                        item(span = full) { CategoryRow(category) { category = if (category == it) null else it } }
+                        item(span = full) { Box(Modifier.appear(210)) { CategoryRow(category) { category = if (category == it) null else it } } }
                     }
-                    if (query.isNotBlank() || category != null) {
+                    if (searching) {
+                        item(span = full) { SmartStatus(smartIndex, smartNote) }
+                    }
+                    if ((query.isNotBlank() && entries.isNotEmpty()) || category != null) {
                         item(span = full) {
                             Text(
-                                "${entries.size} result${if (entries.size == 1) "" else "s"}",
+                                if (query.isNotBlank()) "Name matches · ${entries.size}" else "${entries.size} result${if (entries.size == 1) "" else "s"}",
                                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(vertical = 6.dp),
                             )
@@ -378,7 +442,11 @@ fun HomeScreen(
                             Text("All files", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                         }
                     }
-                    if (entries.isEmpty() && !loading) {
+                    val smartHits = smart?.entries.orEmpty().let { hits ->
+                        val shown = entries.map { it.id }.toSet()
+                        hits.filter { it.id !in shown }
+                    }
+                    if (entries.isEmpty() && !loading && smartHits.isEmpty()) {
                         item(span = full) {
                             EmptyState(
                                 searching = query.isNotBlank() || category != null,
@@ -390,15 +458,35 @@ fun HomeScreen(
                             )
                         }
                     }
-                    items(entries, key = { it.id }) { e ->
+                    itemsIndexed(entries, key = { _, e -> e.id }) { i, e ->
                         val showPath = query.isNotBlank() || category != null
-                        if (grid) FileTile(e, onClick = { openEntry(e) }, onMore = { selected = e })
-                        else FileRow(e, showPath, onClick = { openEntry(e) }, onMore = { selected = e })
+                        Box(Modifier.animateItem().appear(if (i < 14) 260 + i * 40 else 0)) {
+                            if (grid) FileTile(e, onClick = { openEntry(e) }, onMore = { selected = e })
+                            else FileRow(e, showPath, onClick = { openEntry(e) }, onMore = { selected = e })
+                        }
+                    }
+                    if (query.isNotBlank() && smartHits.isNotEmpty()) {
+                        item(span = full) {
+                            Column(Modifier.padding(top = 16.dp, bottom = 4.dp)) {
+                                Text("Smart matches", style = MaterialTheme.typography.titleSmall)
+                                smart?.summary?.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        itemsIndexed(smartHits, key = { _, e -> "smart:" + e.id }) { i, e ->
+                            Box(Modifier.animateItem().appear(if (i < 14) i * 45 else 0)) {
+                                if (grid) FileTile(e, onClick = { openEntry(e) }, onMore = { selected = e })
+                                else FileRow(e, true, onClick = { openEntry(e) }, onMore = { selected = e })
+                            }
+                        }
                     }
                 }
             }
         }
     }
+
+    if (askModel) ModelPrompt(store, onDone = { askModel = false })
 
     if (showCreate) {
         ModalBottomSheet(onDismissRequest = { showCreate = false }) {
@@ -507,7 +595,7 @@ fun HomeScreen(
             confirmButton = {
                 TextButton({
                     deleting = null
-                    run("Deleting…") { backend.delete(e); reindex(); refresh++ }
+                    run("Deleting…") { backend.delete(e); reindex(); refresh++; SmartWorker.kick(ctx) }
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
@@ -520,8 +608,22 @@ private fun StorageCard(stats: List<LocalIndex.SourceStat>) {
     val total = stats.sumOf { it.bytes }
     val files = stats.sumOf { it.files }
     val colors = mapOf("tg-media" to Color.White, "tg-docs" to Color(0xFFFDE68A), "gh" to Color(0xFFA7F3D0))
+    // The total counts up and the bar grows when the card appears or the numbers change.
+    val shownBytes by animateFloatAsState(total.toFloat(), tween(1200), label = "bytes")
+    val grow by animateFloatAsState(if (total > 0) 1f else 0f, tween(1400, delayMillis = 200), label = "bar")
+    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
+    val shift by drift.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(6000), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "shift",
+    )
+    val gradient = androidx.compose.ui.graphics.Brush.linearGradient(
+        listOf(Color(0xFF4F46E5), Color(0xFF6366F1), Color(0xFF0EA5E9)),
+        start = androidx.compose.ui.geometry.Offset(shift * 600f, 0f),
+        end = androidx.compose.ui.geometry.Offset(900f + shift * 600f, 700f),
+    )
     Column(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(BrandGradient).padding(20.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(gradient).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -529,14 +631,16 @@ private fun StorageCard(stats: List<LocalIndex.SourceStat>) {
             Spacer(Modifier.width(8.dp))
             Text("Your cloud", color = Color.White, style = MaterialTheme.typography.titleMedium)
         }
-        Text(formatSize(total), color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+        Text(formatSize(shownBytes.toLong()), color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
         Text(
             "$files file${if (files == 1) "" else "s"} · Telegram storage is free, up to 2 GB per file",
             color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall,
         )
-        Row(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-            stats.filter { it.bytes > 0 }.forEach { s ->
-                Box(Modifier.weight(s.bytes.toFloat()).fillMaxSize().background(colors[s.source] ?: Color.White))
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
+            Row(Modifier.fillMaxWidth(grow.coerceIn(0.001f, 1f)).height(8.dp).clip(CircleShape)) {
+                stats.filter { it.bytes > 0 }.forEach { s ->
+                    Box(Modifier.weight(s.bytes.toFloat()).fillMaxSize().background(colors[s.source] ?: Color.White))
+                }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {

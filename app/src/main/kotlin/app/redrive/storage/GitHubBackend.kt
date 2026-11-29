@@ -15,7 +15,7 @@ class GitHubBackend(
     private val owner: String,
     private val repo: String,
     private val token: String,
-    private val branch: String = "main",
+    val branch: String = "main",
 ) : StorageBackend {
 
     override val id = "gh"
@@ -47,6 +47,12 @@ class GitHubBackend(
             c.disconnect()
         }
     }
+
+    /** Raw REST call relative to the repo (e.g. "git/blobs"), used by the smart-search index sync. */
+    suspend fun rest(method: String, path: String, body: JSONObject? = null): Pair<Int, ByteArray> =
+        call(method, "$base/$path", body).let { it.code to it.body }
+
+    fun encPath(path: String) = enc(path)
 
     private fun enc(path: String) = path.split("/").joinToString("/") {
         URLEncoder.encode(it, "UTF-8").replace("+", "%20")

@@ -252,6 +252,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
                 .getOrElse { if (it is CancellationException) throw it else Sync.Result(0, 0, 1) }
         }
         r += Sync.folders(applicationContext, backend, index, SyncPrefs.folders(store))
+        if (r.uploaded > 0) app.redrive.smart.SmartWorker.kick(applicationContext)
         return if (r.failed > 0 && r.uploaded == 0) Result.retry() else Result.success()
     }
 }

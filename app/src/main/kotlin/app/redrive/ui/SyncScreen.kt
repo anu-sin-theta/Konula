@@ -116,7 +116,11 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
         syncAfterGrant = false
     }
     fun askPermissions() {
-        val extra = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
+        // Notifications show backup progress; media location lets smart search know where photos were taken.
+        val extra = listOfNotNull(
+            if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null,
+            if (Build.VERSION.SDK_INT >= 29) Manifest.permission.ACCESS_MEDIA_LOCATION else null,
+        ).toTypedArray()
         permissionLauncher.launch(mediaPermissions() + extra)
     }
 

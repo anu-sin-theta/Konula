@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "updated": "2026-11-30",
+  "note": "reDrive reads this file at runtime to find its on-device models. Change a URL or swap a model here; the app picks it up without an update. Every download is verified against sha256.",
+  "models": {
+    "embedding": {
+      "id": "embeddinggemma-2-text-vision-440m",
+      "name": "EmbeddingGemma 2 · text + vision (440M)",
+      "purpose": "Smart search: understands photos and search text in one shared vector space",
+      "file": "embeddinggemma-2-text-vision-440m.litertlm",
+      "size": 387710976,
+      "sha256": "92dcbea108899e5d6e30d919b0744f90d9967e80c67a4ab5503ac16d54f62eb0",
+      "dim": 256,
+      "runtime": "LiteRT-LM",
+      "license": "Apache-2.0",
+      "homepage": "https://huggingface.co/google/embeddinggemma-2",
+      "urls": [
+        "https://github.com/anu-sin-theta/reDrive/releases/download/models-v1/embeddinggemma-2-text-vision-440m.litertlm",
+        "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm"
+      ]
+    }
+  }
+}

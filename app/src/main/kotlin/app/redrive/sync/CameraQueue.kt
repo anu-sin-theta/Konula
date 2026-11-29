@@ -98,6 +98,7 @@ class QueueWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 ReCameraWidget.update(ctx)
             }
         }
+        app.redrive.smart.SmartWorker.kick(ctx)
         return if (failed) Result.retry() else Result.success()
     }
 }
