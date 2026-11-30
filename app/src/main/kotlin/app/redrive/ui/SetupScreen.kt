@@ -58,6 +58,11 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
         LaunchedEffect(code.dc) {
             step = try {
                 val token = GitHubAuth.poll(clientId, code.dc)
+                // One tap: use (or create) "<you>-Konula" so there is nothing to pick.
+                GitHubAuth.ensureDriveRepo(token)?.let { r ->
+                    onConnected(r.owner, r.name, r.branch, token)
+                    return@LaunchedEffect
+                }
                 val repos = GitHubAuth.repos(token)
                 if (repos.isEmpty()) {
                     Step.Failed("Logged in, but the GitHub App isn't installed on any repository. Tap “Choose which repository Konula can use”, allow one private repo, then log in again.")
@@ -82,7 +87,7 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
                 if (s is Step.Failed) Text(s.msg, color = MaterialTheme.colorScheme.error)
                 val builtIn = BuildConfig.GITHUB_CLIENT_ID.isNotBlank() && store.get("gh_client_id").isNullOrBlank()
                 if (builtIn) {
-                    Text("Keeps your small files and the search index in a private repo of yours. Three taps: log in, allow one repository, pick it.")
+                    Text("Keeps your small files and the search index in a private repo of yours. Log in and Konula makes a private repo called <your-name>-Konula for you.")
                 } else {
                     Text("Create your own GitHub App (Device Flow on, token expiry off, permission Contents: read & write), install it on your private repo, then paste its Client ID.")
                     TextButton({

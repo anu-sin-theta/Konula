@@ -47,6 +47,58 @@ object GitHubAuth {
             }
         }
 
+
+    /** JSON call that also reports the HTTP status (repo creation answers 422 when the name exists, 403 without permission). */
+    private suspend fun json(method: String, url: String, token: String, body: JSONObject? = null): Pair<Int, JSONObject> =
+        withContext(Dispatchers.IO) {
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.requestMethod = method
+                c.setRequestProperty("Accept", "application/vnd.github+json")
+                c.setRequestProperty("Authorization", "Bearer $token")
+                c.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                if (body != null) {
+                    c.doOutput = true
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.outputStream.use { it.write(body.toString().toByteArray()) }
+                }
+                val code = c.responseCode
+                val text = (if (code in 200..299) c.inputStream else c.errorStream)?.use { String(it.readBytes()) }.orEmpty()
+                code to (runCatching { JSONObject(text.ifBlank { "{}" }) }.getOrDefault(JSONObject()))
+            } finally {
+                c.disconnect()
+            }
+        }
+
+    /**
+     * The one-tap path: finds or creates the private repo "<you>-Konula" and makes sure the app can use it.
+     * Returns null when it can't (no installation yet, or GitHub refused), so the caller falls back to picking.
+     */
+    suspend fun ensureDriveRepo(token: String): Repo? {
+        val login = json("GET", "https://api.github.com/user", token).second.optString("login").ifBlank { return null }
+        val name = "$login-Konula"
+        val have = repos(token).firstOrNull { it.name.equals(name, ignoreCase = true) && it.owner.equals(login, ignoreCase = true) }
+        if (have != null) return have
+        val installs = json("GET", "https://api.github.com/user/installations", token).second.optJSONArray("installations") ?: return null
+        if (installs.length() == 0) return null
+        val created = json(
+            "POST", "https://api.github.com/user/repos", token,
+            JSONObject().put("name", name).put("private", true).put("auto_init", true)
+                .put("description", "My Konula cloud drive (private)"),
+        )
+        val repo = when (created.first) {
+            201 -> created.second
+            422 -> json("GET", "https://api.github.com/repos/$login/$name", token).let { if (it.first == 200) it.second else return null }
+            else -> return null
+        }
+        // An installation limited to chosen repositories has to be told about the new one.
+        val id = installs.getJSONObject(0).getLong("id")
+        if (installs.getJSONObject(0).optString("repository_selection") == "selected") {
+            json("PUT", "https://api.github.com/user/installations/$id/repositories/${repo.getLong("id")}", token)
+        }
+        return Repo(login, repo.getString("name"), repo.optBoolean("private", true), repo.optString("default_branch", "main"))
+    }
+
     suspend fun start(clientId: String): DeviceCode {
         val j = request("POST", "https://github.com/login/device/code", mapOf("client_id" to clientId))
         if (!j.has("device_code")) error(j.optString("error_description", "Could not start GitHub login"))
@@ -62,14 +114,20 @@ object GitHubAuth {
         val deadline = System.currentTimeMillis() + dc.expiresIn * 1000L
         while (System.currentTimeMillis() < deadline) {
             delay(interval * 1000L)
-            val j = request(
-                "POST", "https://github.com/login/oauth/access_token",
-                mapOf(
-                    "client_id" to clientId,
-                    "device_code" to dc.deviceCode,
-                    "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
-                ),
-            )
+            // A flaky network (DNS hiccup, Wi-Fi to mobile switch while the user is in the browser) must not
+            // end the login: keep asking until the code expires.
+            val j = try {
+                request(
+                    "POST", "https://github.com/login/oauth/access_token",
+                    mapOf(
+                        "client_id" to clientId,
+                        "device_code" to dc.deviceCode,
+                        "grant_type" to "urn:ietf:params:oauth:grant-type:device_code",
+                    ),
+                )
+            } catch (e: java.io.IOException) {
+                continue
+            }
             when (val err = j.optString("error")) {
                 "" -> return j.getString("access_token")
                 "authorization_pending" -> {}
