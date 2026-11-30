@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
@@ -41,7 +43,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private enum class Screen { Browser, Accounts, Telegram, GitHub, Sync, Settings }
+private enum class Screen { Browser, Accounts, Telegram, GitHub, Sync, Settings, People }
 
 class MainActivity : ComponentActivity() {
     /** Files shared into reDrive from other apps, waiting to be uploaded. */
@@ -79,15 +81,21 @@ class MainActivity : ComponentActivity() {
         // Kick the reCamera outbox in case shots are still waiting (e.g. after a reboot).
         if (CameraQueue.pending(this).isNotEmpty()) CameraQueue.enqueue(this)
         ReCameraWidget.update(this)
+        app.redrive.sync.ActivityNotifier.start(this)
         val store = SecureStore(this)
         val index = LocalIndex(this)
         // Smart search is always on: periodic upkeep, a run now, and the one-time model download on Wi-Fi.
         app.redrive.smart.SmartWorker.schedule(this)
-        app.redrive.smart.SmartWorker.kick(this)
+        // First launch after the face model changed: re-scan every photo once, in full.
+        val rescan = runCatching { app.redrive.smart.SmartIndex(this).faceModelChanged(app.redrive.smart.ModelRegistry.face(this).id) }.getOrDefault(false)
+        // Photos embedded with an older recipe (e.g. fewer vision tokens) are stale: redo them in one full run.
+        val stale = runCatching { app.redrive.smart.SmartIndex(this).pendingCount(app.redrive.smart.SmartModel.stamp(this)) > 60 }.getOrDefault(false)
+        app.redrive.smart.SmartWorker.kick(this, full = rescan || stale)
         // The model downloads only after the user says yes in the popup (or in Settings).
         if (!app.redrive.smart.SmartModel.ready(this) && app.redrive.smart.SmartPrefs.consented(store)) app.redrive.smart.SmartWorker.fetchModel(this)
         setContent {
-            ReDriveTheme {
+            var themeMode by remember { mutableStateOf(store.get("theme") ?: "light") }
+            ReDriveTheme(themeMode) {
                 Surface(Modifier.fillMaxSize()) {
                   Box(Modifier.safeDrawingPadding()) {
                     var gh by remember { mutableStateOf(store.githubBackend()) }
@@ -135,6 +143,7 @@ class MainActivity : ComponentActivity() {
                                     sharedUris = shared, onSharesHandled = { shared = emptyList() },
                                     onSettings = { screen = Screen.Settings },
                                     onOpenSync = { screen = Screen.Sync },
+                                    onOpenPeople = { screen = Screen.People },
                                 )
                             } else if (!tgEnabled) {
                                 screen = Screen.Accounts
@@ -142,11 +151,14 @@ class MainActivity : ComponentActivity() {
                                 app.redrive.ui.ConnectingScreen(auth) { screen = Screen.Accounts }
                             }
                         Screen.Sync -> SyncScreen(index, store) { screen = Screen.Browser }
+                        Screen.People -> app.redrive.ui.PeopleScreen(remember { app.redrive.smart.SmartIndex(this@MainActivity) }) { screen = Screen.Browser }
                         Screen.Settings -> SettingsScreen(
                             remember { app.redrive.smart.SmartIndex(this@MainActivity) }, store,
                             onBack = { screen = Screen.Browser },
                             onAccounts = { screen = Screen.Accounts },
                             onOpenSync = { screen = Screen.Sync },
+                            themeMode = themeMode,
+                            onThemeMode = { themeMode = it; store.put("theme", it) },
                         )
                         Screen.Accounts -> AccountsScreen(
                             telegramConnected = tgEnabled,
@@ -180,6 +192,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     }
+                    app.redrive.ui.UploadPill(
+                        Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 16.dp, bottom = 20.dp)
+                    )
                   }
                 }
             }

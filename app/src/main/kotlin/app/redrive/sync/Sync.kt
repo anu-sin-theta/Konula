@@ -107,6 +107,8 @@ object Sync {
         operator fun plus(o: Result) = Result(uploaded + o.uploaded, skipped + o.skipped, failed + o.failed)
     }
 
+    private class Shot(val base: Uri, val id: Long, val key: Long, val name: String, val size: Long, val path: String, val data: String?)
+
     /** Uploads photos/videos not yet synced to Gallery/YYYY/MM/<id>_<name>. Each item uploads once. */
     suspend fun gallery(ctx: Context, backend: Router, index: LocalIndex, albums: Set<String>): Result = withContext(Dispatchers.IO) {
         var uploaded = 0; var skipped = 0; var failed = 0; var streak = 0
@@ -119,11 +121,11 @@ object Sync {
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.DATA,
         )
+        // First find what's new, so progress can say "2/20 · 80 MB of 700 MB".
+        val todo = mutableListOf<Shot>()
         for ((base, kind) in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI to 0L, MediaStore.Video.Media.EXTERNAL_CONTENT_URI to 1L)) {
-            val cursor = ctx.contentResolver.query(base, cols, where, args, "${MediaStore.MediaColumns.DATE_ADDED} ASC") ?: continue
-            cursor.use { c ->
-                while (streak < 3 && c.moveToNext()) {
-                    coroutineContext.ensureActive()
+            ctx.contentResolver.query(base, cols, where, args, "${MediaStore.MediaColumns.DATE_ADDED} ASC")?.use { c ->
+                while (c.moveToNext()) {
                     val id = c.getLong(0)
                     val key = id * 2 + kind
                     if (index.isSynced(key)) continue
@@ -134,26 +136,34 @@ object Sync {
                     val path = "Gallery/%04d/%02d/%d_%s".format(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, id, name)
                     // Left unmarked when skipped, so it uploads once a store that can hold it is connected.
                     if (!backend.canStore(path, size)) { skipped++; continue }
-                    // With media permission the file can be read by path (no copy); otherwise stage a copy.
-                    val direct = c.getString(5)?.let(::File)?.takeIf { it.canRead() }
-                    var staged: File? = null
-                    try {
-                        val file = direct ?: Backends.stage(ctx, name) {
-                            ctx.contentResolver.openInputStream(ContentUris.withAppendedId(base, id))!!
-                        }.also { staged = it }
-                        backend.upload(path, file)
-                        index.markSynced(key, path)
-                        index.upsert(Entry(name, path, false, size))
-                        uploaded++; streak = 0
-                    } catch (e: SecurityException) {
-                        throw e
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        failed++; streak++
-                    } finally {
-                        staged?.let(Backends::unstage)
-                    }
+                    todo += Shot(base, id, key, name, size, path, c.getString(5))
+                }
+            }
+        }
+        UploadProgress.track("Gallery backup", todo.size, todo.sumOf { it.size }) { batch ->
+            for (t in todo) {
+                if (streak >= 3) break
+                coroutineContext.ensureActive()
+                // With media permission the file can be read by path (no copy); otherwise stage a copy.
+                val direct = t.data?.let(::File)?.takeIf { it.canRead() }
+                var staged: File? = null
+                try {
+                    val file = direct ?: Backends.stage(ctx, t.name) {
+                        ctx.contentResolver.openInputStream(ContentUris.withAppendedId(t.base, t.id))!!
+                    }.also { staged = it }
+                    backend.upload(t.path, file)
+                    index.markSynced(t.key, t.path)
+                    index.upsert(Entry(t.name, t.path, false, t.size))
+                    uploaded++; streak = 0
+                } catch (e: SecurityException) {
+                    throw e
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed++; streak++
+                } finally {
+                    staged?.let(Backends::unstage)
+                    UploadProgress.fileDone(batch, t.size)
                 }
             }
         }
@@ -180,6 +190,41 @@ object Sync {
         }
     }
 
+    /** "Phone › Download › Notes" for a picked folder. */
+    fun prettyPath(tree: Uri): String = runCatching {
+        val id = DocumentsContract.getTreeDocumentId(tree)
+        val vol = id.substringBefore(':')
+        val path = id.substringAfter(':', "")
+        (listOf(if (vol == "primary") "Phone" else "SD card") + path.split('/').filter { it.isNotBlank() }).joinToString(" › ")
+    }.getOrDefault(tree.lastPathSegment ?: "Folder")
+
+    /** Files and bytes in a picked folder (stops counting at [cap] files). */
+    fun folderStats(ctx: Context, tree: Uri, cap: Int = 20_000): Pair<Int, Long> {
+        val docs = mutableListOf<Doc>()
+        runCatching { walk(ctx, tree, DocumentsContract.getTreeDocumentId(tree), "", docs) }
+        return docs.size.coerceAtMost(cap) to docs.sumOf { it.size }
+    }
+
+    /** Places Android's folder picker can open at, so picking a common folder is two taps. */
+    data class Suggestion(val label: String, val path: String)
+
+    val SUGGESTIONS = listOf(
+        Suggestion("Documents", "Documents"),
+        Suggestion("Downloads", "Download"),
+        Suggestion("Screenshots", "Pictures/Screenshots"),
+        Suggestion("WhatsApp", "Android/media/com.whatsapp/WhatsApp/Media"),
+        Suggestion("Telegram", "Pictures/Telegram"),
+        Suggestion("Music", "Music"),
+        Suggestion("Recordings", "Recordings"),
+    )
+
+    fun suggestionUri(s: Suggestion): Uri =
+        DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:${s.path}")
+
+    @Suppress("DEPRECATION")
+    fun suggestionExists(s: Suggestion): Boolean =
+        runCatching { java.io.File(android.os.Environment.getExternalStorageDirectory(), s.path).exists() }.getOrDefault(true)
+
     /** Display name of a picked folder (used as its name under Folders/). */
     fun folderName(ctx: Context, tree: Uri): String {
         val doc = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -191,25 +236,32 @@ object Sync {
     /** One-way backup of user-chosen folders to Folders/<name>/…; edited files upload again (overwrite). */
     suspend fun folders(ctx: Context, backend: Router, index: LocalIndex, trees: List<String>): Result = withContext(Dispatchers.IO) {
         var uploaded = 0; var skipped = 0; var failed = 0; var streak = 0
+        class Job(val tree: Uri, val doc: Doc, val key: String, val path: String)
+        val todo = mutableListOf<Job>()
         for (t in trees) {
             val tree = Uri.parse(t)
             val root = runCatching { folderName(ctx, tree) }.getOrNull() ?: continue
             val docs = mutableListOf<Doc>()
             runCatching { walk(ctx, tree, DocumentsContract.getTreeDocumentId(tree), "", docs) }
             for (d in docs) {
-                if (streak >= 3) break
-                coroutineContext.ensureActive()
                 val key = "$t|${d.id}|${d.size}|${d.modified}"
                 if (index.isDocSynced(key)) continue
                 val path = "Folders/$root/${d.rel}"
                 if (!backend.canStore(path, d.size)) { skipped++; continue }
+                todo += Job(tree, d, key, path)
+            }
+        }
+        UploadProgress.track("Folder backup", todo.size, todo.sumOf { it.doc.size }) { batch ->
+            for (j in todo) {
+                if (streak >= 3) break
+                coroutineContext.ensureActive()
                 var staged: File? = null
                 try {
-                    val file = Backends.stage(ctx, d.rel.substringAfterLast('/')) {
-                        ctx.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, d.id))!!
+                    val file = Backends.stage(ctx, j.doc.rel.substringAfterLast('/')) {
+                        ctx.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(j.tree, j.doc.id))!!
                     }.also { staged = it }
-                    backend.upload(path, file)
-                    index.markDocSynced(key, path)
+                    backend.upload(j.path, file)
+                    index.markDocSynced(j.key, j.path)
                     uploaded++; streak = 0
                 } catch (e: CancellationException) {
                     throw e
@@ -217,6 +269,7 @@ object Sync {
                     failed++; streak++
                 } finally {
                     staged?.let(Backends::unstage)
+                    UploadProgress.fileDone(batch, j.doc.size)
                 }
             }
         }
@@ -241,7 +294,8 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         // Big videos take longer than WorkManager's 10 minute limit; foreground keeps the upload alive.
         // Android may refuse this when started from the background, in which case we just run without it.
-        runCatching { setForeground(foregroundInfo()) }
+        ActivityNotifier.start(applicationContext)
+        runCatching { setForeground(ActivityNotifier.foregroundInfo(applicationContext)) }
         val store = SecureStore(applicationContext)
         val backend = Backends.build(applicationContext, store) ?: return Result.failure()
         val index = LocalIndex(applicationContext)

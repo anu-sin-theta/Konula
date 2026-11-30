@@ -28,24 +28,33 @@ class SecureStore(context: Context) {
     }
 
     fun put(name: String, value: String) {
+        cache[name] = value
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         val out = c.iv + c.doFinal(value.toByteArray())
         prefs.edit().putString(name, Base64.encodeToString(out, Base64.NO_WRAP)).apply()
     }
 
     fun get(name: String): String? {
+        cache[name]?.let { return it }
         val raw = prefs.getString(name, null) ?: return null
         return runCatching {
             val b = Base64.decode(raw, Base64.NO_WRAP)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
                 .apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }
             String(c.doFinal(b, 12, b.size - 12))
-        }.getOrNull()
+        }.getOrNull()?.also { cache[name] = it }
     }
 
-    fun remove(name: String) = prefs.edit().remove(name).apply()
+    fun remove(name: String) {
+        cache.remove(name)
+        prefs.edit().remove(name).apply()
+    }
 
-    private companion object { const val ALIAS = "redrive_key" }
+    private companion object {
+        const val ALIAS = "redrive_key"
+        /** Decrypted values, shared by every SecureStore in the process (Keystore calls are slow). */
+        val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    }
 }
 
 /** Builds the GitHub backend from saved credentials, or null if not connected. */

@@ -185,8 +185,18 @@ object Telegram {
         }
     }
 
+    /** Uploads go one at a time anyway; this also spaces them out so a big first backup doesn't look like a burst. */
+    private const val MIN_GAP_MS = 1500L
+    private val pace = Mutex()
+    @Volatile private var lastSend = 0L
+
     /** Sends a message and suspends until Telegram has actually accepted (uploaded) it. */
     suspend fun sendAndAwait(chatId: Long, content: TdApi.InputMessageContent, tries: Int = 4): TdApi.Message {
+        pace.withLock {
+            val wait = lastSend + MIN_GAP_MS - System.currentTimeMillis()
+            if (wait > 0) delay(wait)
+            lastSend = System.currentTimeMillis()
+        }
         var n = 0
         while (true) {
             val done = CompletableDeferred<TdApi.Message>()

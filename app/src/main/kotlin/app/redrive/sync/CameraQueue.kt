@@ -58,7 +58,10 @@ object CameraQueue {
         WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
     }
 
-    fun foregroundInfo(ctx: Context, text: String): ForegroundInfo {
+    fun foregroundInfo(ctx: Context, @Suppress("UNUSED_PARAMETER") text: String): ForegroundInfo = ActivityNotifier.foregroundInfo(ctx)
+
+    @Suppress("unused")
+    private fun legacyForegroundInfo(ctx: Context, text: String): ForegroundInfo {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("sync", "Backup", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(ctx, "sync")
@@ -81,21 +84,26 @@ class QueueWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val ctx = applicationContext
         val files = CameraQueue.pending(ctx)
         if (files.isEmpty()) { ReCameraWidget.update(ctx); return Result.success() }
+        ActivityNotifier.start(ctx)
         runCatching { setForeground(CameraQueue.foregroundInfo(ctx, "Sending ${files.size} to your drive")) }
         // Not connected to any store yet (or Telegram still logging in): keep the files and try again later.
         val backend = Backends.build(ctx, SecureStore(ctx)) ?: return Result.retry()
         var failed = false
-        for (f in files) {
-            try {
-                backend.upload(CameraQueue.remotePath(f), f)
-                f.delete()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failed = true
-                break
-            } finally {
-                ReCameraWidget.update(ctx)
+        UploadProgress.track("reCamera", files.size, files.sumOf { it.length() }) { batch ->
+            for (f in files) {
+                val size = f.length()
+                try {
+                    backend.upload(CameraQueue.remotePath(f), f)
+                    f.delete()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    failed = true
+                    break
+                } finally {
+                    UploadProgress.fileDone(batch, size)
+                    ReCameraWidget.update(ctx)
+                }
             }
         }
         app.redrive.smart.SmartWorker.kick(ctx)

@@ -35,9 +35,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private val TelegramBlue = Color(0xFF229ED9)
-private val GitHubInk = Color(0xFF6E40C9)
+private val GitHubInk = Color(0xFF24292F)
 
 @Composable
 fun AccountsScreen(
@@ -56,7 +57,7 @@ fun AccountsScreen(
     ) {
         Spacer(Modifier.height(24.dp))
         BrandMark(96.dp)
-        Text("reDrive", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Wordmark(30.sp)
         Text(
             "Your own cloud drive, built on storage you already have.",
             style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,

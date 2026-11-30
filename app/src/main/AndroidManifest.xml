@@ -37,6 +37,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Ask Play services to fetch the OCR and face models at install time. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="ocr,ocr_devanagari,face" />
+
         <!-- GPU backend for LiteRT-LM (smart search). -->
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />

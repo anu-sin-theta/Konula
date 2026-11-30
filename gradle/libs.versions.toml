@@ -8,6 +8,10 @@ work = "2.9.1"
 litertlm = "0.19.1"  # 0.20.0 ships Java 25 bytecode that AGP 8.7 cannot dex
 
 [libraries]
+litert = { module = "com.google.ai.edge.litert:litert", version = "2.4.0" }
+mlkit-text = { module = "com.google.android.gms:play-services-mlkit-text-recognition", version = "19.0.2" }
+mlkit-text-devanagari = { module = "com.google.android.gms:play-services-mlkit-text-recognition-devanagari", version = "16.0.2" }
+mlkit-face = { module = "com.google.android.gms:play-services-mlkit-face-detection", version = "17.1.0" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }

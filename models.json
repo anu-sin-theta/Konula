@@ -18,6 +18,21 @@
         "https://github.com/anu-sin-theta/reDrive/releases/download/models-v1/embeddinggemma-2-text-vision-440m.litertlm",
         "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm"
       ]
+    },
+    "face": {
+      "id": "arcface-w600k-mbf-512",
+      "name": "ArcFace MobileFaceNet · WebFace600K (512-d)",
+      "purpose": "People: turns each aligned face into a 512-number fingerprint so the same person groups together",
+      "file": "w600k-mbf-512.tflite",
+      "size": 13635536,
+      "sha256": "ca17b05ac6e92ff819d81191d865e3864f4e6779df60468f0db547c982091033",
+      "dim": 512,
+      "runtime": "LiteRT (TFLite)",
+      "license": "InsightFace non-commercial research license (converted from ONNX, output verified identical)",
+      "homepage": "https://github.com/deepinsight/insightface",
+      "urls": [
+        "https://github.com/anu-sin-theta/reDrive/releases/download/models-v1/w600k-mbf-512.tflite"
+      ]
     }
   }
 }

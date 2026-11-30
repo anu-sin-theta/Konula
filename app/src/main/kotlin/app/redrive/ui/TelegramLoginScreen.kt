@@ -49,7 +49,7 @@ fun TelegramLoginScreen(onReady: () -> Unit, onBack: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        HeroIcon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Send, androidx.compose.ui.graphics.Color(0xFF229ED9), 72.dp)
+        HeroIcon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.Send, MaterialTheme.colorScheme.onSurface, 72.dp)
         Text("Connect Telegram", style = MaterialTheme.typography.headlineSmall)
 
         when (val a = auth) {

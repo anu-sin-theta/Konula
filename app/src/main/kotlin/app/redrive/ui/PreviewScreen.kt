@@ -13,6 +13,10 @@ import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -99,6 +103,23 @@ fun PreviewScreen(entry: Entry, backend: StorageBackend, onBack: () -> Unit, onS
     val kind = Kind.of(entry)
     val dark = kind == Kind.Image || kind == Kind.Video
 
+    // Who's in it and what it says, from the smart index (filled in by the overnight deep pass).
+    val smartIndex = remember { app.redrive.smart.SmartIndex(ctx) }
+    var people by remember(entry.id) { mutableStateOf<List<Pair<app.redrive.smart.SmartIndex.FaceRow, app.redrive.smart.SmartIndex.Person?>>>(emptyList()) }
+    var text by remember(entry.id) { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var showText by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<app.redrive.smart.SmartIndex.Person?>(null) }
+    LaunchedEffect(entry.id, reload) {
+        withContext(Dispatchers.IO) {
+            val key = app.redrive.smart.SmartIndex.keyOf(entry)
+            // Only faces that belong to a group can be named; low-quality "unsure" faces stay out of sight.
+            people = smartIndex.facesOf(key).filter { it.person != null }.map { f -> f to f.person?.let { smartIndex.person(it) } }
+                .distinctBy { it.second?.id ?: it.first.id }
+            text = smartIndex.get(key)?.ocr
+        }
+    }
+
     LaunchedEffect(entry.id) {
         try {
             file = FileActions.fetch(ctx, backend, entry)
@@ -140,6 +161,41 @@ fun PreviewScreen(entry: Entry, backend: StorageBackend, onBack: () -> Unit, onS
                 },
             )
         },
+        bottomBar = {
+            if (people.isNotEmpty() || !text.isNullOrBlank()) {
+                androidx.compose.material3.Surface(color = if (dark) Color.Black else MaterialTheme.colorScheme.surface) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (people.isNotEmpty()) {
+                            Text("In this photo", style = MaterialTheme.typography.labelMedium, color = onBar.copy(alpha = 0.7f))
+                            people.forEach { (face, person) ->
+                                Row(
+                                    Modifier.clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(onBar.copy(alpha = 0.10f))
+                                        .clickable { person?.let { naming = it } }
+                                        .padding(start = 3.dp, end = 12.dp, top = 3.dp, bottom = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FaceAvatar(face.crop, 28.dp)
+                                    Spacer(Modifier.size(8.dp))
+                                    Text(person?.name ?: "Who's this?", color = if (person?.name == null) app.redrive.ui.theme.Accent else onBar, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                        if (!text.isNullOrBlank()) {
+                            androidx.compose.material3.AssistChip(
+                                onClick = { showText = true },
+                                label = { Text("Text", color = onBar) },
+                                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.TextFields, null, tint = onBar) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
             val f = file
@@ -166,6 +222,24 @@ fun PreviewScreen(entry: Entry, backend: StorageBackend, onBack: () -> Unit, onS
                     KindTile(entry, 96.dp, corner = 28.dp)
                     Text("No built-in preview for this type", color = onBar)
                     Button({ runCatching { FileActions.open(ctx, f) }.onFailure { error = it.message } }) { Text("Open with another app") }
+                }
+            }
+        }
+    }
+
+    naming?.let { p ->
+        NamePersonDialog(p.name, onSave = { n -> smartIndex.renamePerson(p.id, n); naming = null; reload++ }, onDismiss = { naming = null })
+    }
+    if (showText) {
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showText = false }) {
+            Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Text in this file", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.TextButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString(text ?: "")) }) { Text("Copy") }
+                }
+                SelectionContainer(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                    Text(text ?: "", style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

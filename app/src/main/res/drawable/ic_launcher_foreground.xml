@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- reDrive mark: a cloud carrying an upload arrow, with a paper-plane wing for Telegram. -->
+<!-- reDrive mark: a white cloud carrying a blue upload arrow, with a white paper-plane wing for Telegram. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -9,9 +9,9 @@
         android:fillColor="#FFFFFF"
         android:pathData="M38,71 H70 A10,10 0 0,0 71.5,51.1 A14,14 0 0,0 44.9,46.8 A12,12 0 0,0 38,71 Z" />
     <path
-        android:fillColor="#4F46E5"
+        android:fillColor="#1B6EF3"
         android:pathData="M54,50 L46.5,57.5 H51.5 V66 H56.5 V57.5 H61.5 Z" />
     <path
-        android:fillColor="#BAE6FD"
+        android:fillColor="#FFFFFF"
         android:pathData="M66,36 L80,30 L74,44 L71.5,39 Z" />
 </vector>

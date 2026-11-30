@@ -39,7 +39,7 @@ fun SmartStatus(index: SmartIndex, extra: String? = null) {
     var ready by remember { mutableStateOf(SmartModel.ready(ctx)) }
     LaunchedEffect(Unit) {
         while (true) {
-            counts = withContext(Dispatchers.IO) { index.counts(SmartModel.id(ctx)) }
+            counts = withContext(Dispatchers.IO) { index.counts(SmartModel.stamp(ctx)) }
             ready = SmartModel.ready(ctx)
             delay(3000)
         }
@@ -49,7 +49,7 @@ fun SmartStatus(index: SmartIndex, extra: String? = null) {
         download != null -> "Getting smart search ready · ${(download!!.done * 100 / download!!.total)}%"
         !ready -> "Smart search needs a one-time model download (${formatSize(SmartModel.spec(ctx).size)})"
         counts.understood < counts.media -> "Smart search · learning your photos ${counts.understood} of ${counts.media}"
-        else -> "Smart search · try “sunset”, “food”, “mumbai 2024”"
+        else -> "Smart search · try “sunset”, “food”, “mumbai 2026”"
     }
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.secondaryContainer)

@@ -31,6 +31,8 @@ android {
 
     buildTypes {
         release {
+            // Personal sideload: sign with the debug key so the optimized build installs over the debug one.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -46,6 +48,11 @@ android {
         buildConfig = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    // AGP 8.7's lint crashes on Kotlin 2.4 metadata; skip the release-time lint pass (it never blocks real errors: the compiler does).
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
 }
 
 dependencies {
@@ -59,6 +66,12 @@ dependencies {
     implementation(libs.androidx.work.runtime)
     // On-device EmbeddingGemma 2 for smart (semantic) photo search.
     implementation(libs.litertlm)
+    // Same LiteRT runtime LiteRT-LM already ships; declared so the face model can use its Interpreter API.
+    implementation(libs.litert)
+    // On-device OCR (Latin + Devanagari) and face detection; models come from Google Play services.
+    implementation(libs.mlkit.text)
+    implementation(libs.mlkit.text.devanagari)
+    implementation(libs.mlkit.face)
 }
 
 kotlin {

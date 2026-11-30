@@ -30,7 +30,11 @@ class ReCameraWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(ctx, ReCameraWidget::class.java))
             if (ids.isEmpty()) return
             val waiting = CameraQueue.pending(ctx).size
+            val title = android.text.SpannableString("reCamera").apply {
+                setSpan(android.text.style.ForegroundColorSpan(0xFFFFB27A.toInt()), 0, 2, 0) // the pixel "re", lifted for the blue card
+            }
             val views = RemoteViews(ctx.packageName, R.layout.widget_recamera).apply {
+                setTextViewText(R.id.title, title)
                 setTextViewText(
                     R.id.status,
                     if (waiting == 0) "Tap to shoot · goes straight to your drive"

@@ -32,6 +32,16 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wifi
+import android.provider.DocumentsContract
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,7 +86,7 @@ private fun mediaPermissions() = if (Build.VERSION.SDK_INT >= 33)
 else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
 
 /** Backup settings: gallery albums, any folders the user picks, Wi-Fi only, and "back up now". */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -88,6 +98,10 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
     var albums by remember { mutableStateOf<List<Sync.Album>>(emptyList()) }
     var folders by remember { mutableStateOf(SyncPrefs.folders(store)) }
     var folderNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var folderStats by remember { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
+    var removing by remember { mutableStateOf<String?>(null) }
+    var showAlbums by remember { mutableStateOf(false) }
+    val suggestions = remember { Sync.SUGGESTIONS.filter { Sync.suggestionExists(it) } }
     var wifiOnly by remember { mutableStateOf(SyncPrefs.wifiOnly(store)) }
     var photos by remember { mutableIntStateOf(0) }
     var files by remember { mutableIntStateOf(0) }
@@ -103,6 +117,7 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
     LaunchedEffect(galleryOn) { if (galleryOn) albums = withContext(Dispatchers.IO) { runCatching { Sync.albums(ctx) }.getOrDefault(emptyList()) } }
     LaunchedEffect(folders) {
         folderNames = withContext(Dispatchers.IO) { folders.associateWith { runCatching { Sync.folderName(ctx, Uri.parse(it)) }.getOrDefault("Folder") } }
+        folderStats = withContext(Dispatchers.IO) { folders.associateWith { Sync.folderStats(ctx, Uri.parse(it)) } }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -125,8 +140,7 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (uri != null && runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess) {
             if (uri.toString() !in folders) {
                 folders = folders + uri.toString()
                 SyncPrefs.setFolders(store, folders)
@@ -146,27 +160,26 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Column(
-                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(BrandGradient).padding(20.dp),
+                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CloudSync, null, tint = Color.White)
+                        Icon(Icons.Rounded.CloudSync, null, tint = app.redrive.ui.theme.Accent)
                         Spacer(Modifier.size(8.dp))
                         Text(
                             when { running -> "Backing up now…"; queued -> "Waiting for network…"; else -> "Your phone, mirrored to your cloud" },
-                            color = Color.White, style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium,
                         )
                     }
-                    Text("$photos photos & videos · $files files from folders backed up", color = Color.White.copy(alpha = 0.85f))
-                    if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.3f))
+                    Text("$photos photos & videos · $files files from folders backed up", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = app.redrive.ui.theme.Accent, trackColor = MaterialTheme.colorScheme.surfaceContainerHighest)
                     Spacer(Modifier.height(6.dp))
                     Button(
                         {
                             if (galleryOn && !hasMedia()) { syncAfterGrant = true; askPermissions() } else Sync.syncNow(ctx)
                         },
                         enabled = !running && (galleryOn || folders.isNotEmpty()),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = MaterialTheme.colorScheme.primary),
-                    ) {
+                                            ) {
                         Icon(Icons.Rounded.Sync, null, Modifier.size(18.dp))
                         Spacer(Modifier.size(8.dp))
                         Text("Back up now")
@@ -176,7 +189,7 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
 
             item { SectionTitle("Gallery") }
             item {
-                SettingRow(Icons.Rounded.PhotoLibrary, Color(0xFF10B981), "Photos & videos", "Originals go to the Telegram Media channel") {
+                SettingRow(Icons.Rounded.PhotoLibrary, MaterialTheme.colorScheme.onSurfaceVariant, "Photos & videos", "Originals go to the Telegram Media channel") {
                     Switch(galleryOn, { on ->
                         if (on) askPermissions() else { galleryOn = false; SyncPrefs.setGallery(store, false); Sync.schedule(ctx) }
                     })
@@ -184,61 +197,85 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
             }
             if (galleryOn) {
                 item {
-                    Text(
-                        if (chosenAlbums.isEmpty()) "Albums: none picked, so Camera and Pictures are backed up. Pick albums to choose exactly."
-                        else "Albums: ${chosenAlbums.size} picked",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                items(albums, key = { it.id }) { a ->
+                    val picked = albums.filter { it.id in chosenAlbums }
                     Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
-                            chosenAlbums = if (a.id in chosenAlbums) chosenAlbums - a.id else chosenAlbums + a.id
-                            SyncPrefs.setAlbums(store, chosenAlbums)
-                        }.padding(horizontal = 8.dp, vertical = 2.dp),
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { showAlbums = true }
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(a.id in chosenAlbums, null)
-                        Spacer(Modifier.size(8.dp))
-                        Text(a.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${a.count}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.weight(1f)) {
+                            Text("Albums", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (picked.isEmpty()) "Camera and Pictures (default) · tap to choose"
+                                else picked.joinToString(", ") { it.name } + " · ${picked.sumOf { it.count }} items",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Text("Change", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
 
             item { SectionTitle("Folders") }
-            if (folders.isEmpty()) {
-                item {
-                    Text(
-                        "Back up any folder on your phone: Documents, Downloads, WhatsApp media, notes… Each one is copied to Folders/<name> in your drive.",
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                }
+            item {
+                Text(
+                    "Back up any folder on your phone. Each one is copied to Folders/<name> in your drive, and edited files are sent again.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
             }
             items(folders, key = { it }) { f ->
                 val name = folderNames[f] ?: "…"
-                SettingRow(Icons.Rounded.Folder, Color(0xFFF59E0B), name, "Backed up to Folders/$name") {
-                    IconButton({
-                        runCatching { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                        folders = folders - f
-                        SyncPrefs.setFolders(store, folders)
-                        Sync.schedule(ctx)
-                    }) { Icon(Icons.Rounded.Close, "Stop syncing $name") }
+                val stats = folderStats[f]
+                Row(
+                    Modifier.fillMaxWidth().animateItem().clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFF59E0B).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Folder, null, tint = Color(0xFFF59E0B))
+                    }
+                    Spacer(Modifier.size(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(Sync.prettyPath(Uri.parse(f)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            stats?.let { "${it.first} file${if (it.first == 1) "" else "s"} · ${formatSize(it.second)} → Folders/$name" } ?: "Counting files…",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton({ removing = f }) { Icon(Icons.Rounded.Close, "Stop backing up $name") }
                 }
             }
             item {
-                OutlinedButton({ folderPicker.launch(null) }, Modifier.padding(horizontal = 8.dp)) {
-                    Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text("Add a folder")
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Quick add", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val added = folders.map { runCatching { DocumentsContract.getTreeDocumentId(Uri.parse(it)) }.getOrDefault("") }.toSet()
+                        suggestions.filter { "primary:${it.path}" !in added }.forEach { sug ->
+                            AssistChip(
+                                onClick = { folderPicker.launch(Sync.suggestionUri(sug)) },
+                                label = { Text(sug.label) },
+                                leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null, Modifier.size(18.dp)) },
+                            )
+                        }
+                    }
+                    FilledTonalButton({ folderPicker.launch(null) }) {
+                        Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Choose another folder")
+                    }
+                    Text(
+                        "Android's folder picker opens: tap “Use this folder”, then “Allow”. Android doesn't let apps pick the whole phone or the top of Downloads, so choose a folder inside it.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
             item { SectionTitle("Options") }
             item {
-                SettingRow(Icons.Rounded.Wifi, Color(0xFF0EA5E9), "Wi‑Fi only", "Don't use mobile data for backups") {
+                SettingRow(Icons.Rounded.Wifi, MaterialTheme.colorScheme.onSurfaceVariant, "Wi‑Fi only", "Don't use mobile data for backups") {
                     Switch(wifiOnly, { wifiOnly = it; SyncPrefs.setWifiOnly(store, it); Sync.schedule(ctx) })
                 }
             }
@@ -250,6 +287,62 @@ fun SyncScreen(index: LocalIndex, store: SecureStore, onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    if (showAlbums) {
+        ModalBottomSheet(onDismissRequest = { showAlbums = false }) {
+            Column(Modifier.padding(bottom = 24.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Albums to back up", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (chosenAlbums.isEmpty()) "None picked: Camera and Pictures are backed up" else "${chosenAlbums.size} picked",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton({ chosenAlbums = albums.map { it.id }.toSet(); SyncPrefs.setAlbums(store, chosenAlbums) }) { Text("All") }
+                    TextButton({ chosenAlbums = emptySet(); SyncPrefs.setAlbums(store, chosenAlbums) }) { Text("Clear") }
+                }
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    items(albums, key = { it.id }) { a ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                chosenAlbums = if (a.id in chosenAlbums) chosenAlbums - a.id else chosenAlbums + a.id
+                                SyncPrefs.setAlbums(store, chosenAlbums)
+                            }.padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(a.id in chosenAlbums, null)
+                            Spacer(Modifier.size(8.dp))
+                            Text(a.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${a.count}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Button({ showAlbums = false }, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) { Text("Done") }
+            }
+        }
+    }
+
+    removing?.let { f ->
+        val name = folderNames[f] ?: "this folder"
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            icon = { Icon(Icons.Rounded.Folder, null) },
+            title = { Text("Stop backing up $name?") },
+            text = { Text("New changes won't be backed up. Files already in Folders/$name stay in your drive.") },
+            confirmButton = {
+                TextButton({
+                    runCatching { ctx.contentResolver.releasePersistableUriPermission(Uri.parse(f), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                    folders = folders - f
+                    SyncPrefs.setFolders(store, folders)
+                    Sync.schedule(ctx)
+                    removing = null
+                }) { Text("Stop") }
+            },
+            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
+        )
     }
 }
 

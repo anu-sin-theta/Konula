@@ -43,7 +43,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.layout.padding
 import app.redrive.R
+import androidx.compose.ui.text.withStyle
 import app.redrive.storage.Entry
 import app.redrive.telegram.Telegram
 import app.redrive.ui.theme.BrandGradient
@@ -64,21 +70,24 @@ private val DOC = setOf("doc", "docx", "odt", "pages")
 private val SHEET = setOf("xls", "xlsx", "ods", "numbers")
 private val SLIDES = setOf("ppt", "pptx", "odp", "key")
 
-/** Visual identity per file type: icon + accent colour (tile backgrounds use a tint of it). */
+/** Neutral grey for every file type; tiles are told apart by icon, not colour. */
+private val KindGrey = Color(0xFF8A8A85)
+
+/** Visual identity per file type: icon + tint (tile backgrounds use a light wash of it). */
 enum class Kind(val icon: ImageVector, val color: Color, val exts: Set<String>) {
-    Folder(Icons.Rounded.Folder, Color(0xFFF59E0B), emptySet()),
-    Image(Icons.Rounded.Image, Color(0xFF10B981), IMAGE),
-    Video(Icons.Rounded.Movie, Color(0xFFEF4444), VIDEO),
-    Audio(Icons.Rounded.MusicNote, Color(0xFFEC4899), AUDIO),
-    Pdf(Icons.Rounded.PictureAsPdf, Color(0xFFDC2626), setOf("pdf")),
-    Archive(Icons.Rounded.FolderZip, Color(0xFF8B5CF6), ARCHIVE),
-    Code(Icons.Rounded.Code, Color(0xFF0EA5E9), CODE),
-    Text(Icons.Rounded.Description, Color(0xFF64748B), TEXT),
-    Doc(Icons.AutoMirrored.Rounded.Article, Color(0xFF2563EB), DOC),
-    Sheet(Icons.Rounded.TableChart, Color(0xFF16A34A), SHEET),
-    Slides(Icons.Rounded.Slideshow, Color(0xFFEA580C), SLIDES),
-    Apk(Icons.Rounded.Android, Color(0xFF84CC16), setOf("apk")),
-    Other(Icons.Rounded.InsertDriveFile, Color(0xFF6B7280), emptySet());
+    Folder(Icons.Rounded.Folder, app.redrive.ui.theme.Accent, emptySet()),
+    Image(Icons.Rounded.Image, KindGrey, IMAGE),
+    Video(Icons.Rounded.Movie, KindGrey, VIDEO),
+    Audio(Icons.Rounded.MusicNote, KindGrey, AUDIO),
+    Pdf(Icons.Rounded.PictureAsPdf, KindGrey, setOf("pdf")),
+    Archive(Icons.Rounded.FolderZip, KindGrey, ARCHIVE),
+    Code(Icons.Rounded.Code, KindGrey, CODE),
+    Text(Icons.Rounded.Description, KindGrey, TEXT),
+    Doc(Icons.AutoMirrored.Rounded.Article, KindGrey, DOC),
+    Sheet(Icons.Rounded.TableChart, KindGrey, SHEET),
+    Slides(Icons.Rounded.Slideshow, KindGrey, SLIDES),
+    Apk(Icons.Rounded.Android, KindGrey, setOf("apk")),
+    Other(Icons.Rounded.InsertDriveFile, KindGrey, emptySet());
 
     companion object {
         fun of(e: Entry): Kind = if (e.isDir) Folder else of(e.name)
@@ -158,7 +167,7 @@ fun KindTile(entry: Entry, size: Dp, modifier: Modifier = Modifier, corner: Dp =
 /** The launcher mark on the brand gradient, used in headers. */
 @Composable
 fun BrandMark(size: Dp, modifier: Modifier = Modifier) {
-    Box(modifier.size(size).clip(CircleShape).background(BrandGradient), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).clip(CircleShape).background(app.redrive.ui.theme.Accent), contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(size * 1.6f))
     }
 }
@@ -168,5 +177,31 @@ fun BrandMark(size: Dp, modifier: Modifier = Modifier) {
 fun HeroIcon(icon: ImageVector, color: Color, size: Dp = 64.dp) {
     Box(Modifier.size(size).clip(CircleShape).background(color.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = color, modifier = Modifier.size(size * 0.5f))
+    }
+}
+
+/** The reDrive wordmark: a retro pixel "re" in solid orange, then "DRIVE" set wide. [size] is the cap size. */
+@Composable
+fun Wordmark(size: androidx.compose.ui.unit.TextUnit = 20.sp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = Alignment.Bottom) {
+        androidx.compose.material3.Text(
+            "re",
+            fontFamily = app.redrive.ui.theme.Pixel,
+            fontSize = size,
+            color = app.redrive.ui.theme.RetroOrange,
+            letterSpacing = (-0.06f * size.value).sp,
+            maxLines = 1,
+            modifier = Modifier.alignByBaseline(),
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.size(3.dp))
+        androidx.compose.material3.Text(
+            "DRIVE",
+            fontFamily = app.redrive.ui.theme.DisplayWide,
+            fontSize = size * 1.05f,
+            letterSpacing = (0.22f * size.value).sp,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.alignByBaseline(),
+        )
     }
 }

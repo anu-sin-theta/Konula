@@ -46,6 +46,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -56,11 +61,12 @@ import kotlinx.coroutines.delay
 
 /** Rises and fades in once, [delayMs] after first composition: used to stagger the home screen. */
 @Composable
-fun Modifier.appear(delayMs: Int): Modifier {
+fun Modifier.appear(delayMs: Int, animate: Boolean = true): Modifier {
+    if (!animate) return this
     val a = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(delayMs.toLong())
-        a.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
+        a.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow))
     }
     return this.graphicsLayer {
         alpha = a.value
@@ -90,8 +96,8 @@ fun PopDialog(icon: ImageVector, onDismiss: () -> Unit, content: @Composable () 
         ) {
             Surface(shape = MaterialTheme.shapes.extraLarge, tonalElevation = 6.dp) {
                 Column {
-                    Box(Modifier.fillMaxWidth().height(112.dp).background(BrandGradient), contentAlignment = Alignment.Center) {
-                        PulsingIcon(icon, Color.White, 52.dp)
+                    Box(Modifier.fillMaxWidth().height(112.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
+                        PulsingIcon(icon, app.redrive.ui.theme.Accent, 52.dp)
                     }
                     Column(Modifier.padding(24.dp)) { content() }
                 }
@@ -103,35 +109,131 @@ fun PopDialog(icon: ImageVector, onDismiss: () -> Unit, content: @Composable () 
 private val HINTS = listOf(
     "Search “sunset”",
     "Search “food”",
-    "Search “mumbai 2024”",
+    "Search “mumbai 2026”",
     "Search “beach last year”",
     "Search files and folders",
 )
 
-/** The home screen's dedicated search bar; the hint rotates through things smart search understands. */
+/**
+ * The app's one search bar. Idle it shows rotating hints of what smart search understands; tap it
+ * and you type right there (no second bar). Back arrow closes, ✕ clears.
+ */
 @Composable
-fun SearchPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    active: Boolean,
+    onActivate: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var i by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) { while (true) { delay(2600); i = (i + 1) % HINTS.size } }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    LaunchedEffect(active) { if (active) { delay(60); runCatching { focus.requestFocus() } } else focusManager.clearFocus() }
     Row(
         modifier.fillMaxWidth().height(56.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick).padding(horizontal = 18.dp),
+            .let { if (!active) it.clickable(onClick = onActivate) else it }
+            .padding(start = 6.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.width(14.dp))
-        AnimatedContent(
-            targetState = HINTS[i],
-            transitionSpec = {
-                (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut())
-            },
-            modifier = Modifier.weight(1f),
-            label = "hint",
-        ) { hint ->
-            Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        androidx.compose.material3.IconButton({ if (active) onClose() else onActivate() }) {
+            Icon(
+                if (active) androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack else Icons.Rounded.Search,
+                if (active) "Close search" else "Search", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Box(Modifier.size(32.dp).clip(CircleShape).background(BrandGradient), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.AutoAwesome, "Smart search", tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(4.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (active) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
+            if (query.isEmpty()) {
+                AnimatedContent(
+                    targetState = HINTS[i],
+                    transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) },
+                    label = "hint",
+                ) { hint ->
+                    Text(hint, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+        if (active && query.isNotEmpty()) {
+            androidx.compose.material3.IconButton({ onQuery("") }) {
+                Icon(androidx.compose.material.icons.Icons.Rounded.Close, "Clear", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            Box(Modifier.size(32.dp).clip(CircleShape).background(BrandGradient), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.AutoAwesome, "Smart search", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/** A light sweep across a placeholder; drawn in the draw phase so it never recomposes. */
+@Composable
+fun Modifier.shimmer(): Modifier {
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val x = t.animateFloat(-1f, 2f, infiniteRepeatable(tween(1300, easing = androidx.compose.animation.core.LinearEasing)), label = "x")
+    val base = MaterialTheme.colorScheme.surfaceContainerHigh
+    val glow = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+    return this.drawBehind {
+        val w = size.width
+        drawRect(base)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.linearGradient(
+                listOf(Color.Transparent, glow, Color.Transparent),
+                start = androidx.compose.ui.geometry.Offset(x.value * w - w * 0.5f, 0f),
+                end = androidx.compose.ui.geometry.Offset(x.value * w + w * 0.5f, size.height),
+            )
+        )
+    }
+}
+
+/** "✨ Searching by meaning…" with a breathing sparkle and walking dots. */
+@Composable
+fun ThinkingRow(text: String) {
+    val t = rememberInfiniteTransition(label = "dots")
+    val phase by t.animateFloat(0f, 3f, infiniteRepeatable(tween(1200, easing = androidx.compose.animation.core.LinearEasing)), label = "p")
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.secondaryContainer)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PulsingIcon(Icons.Rounded.AutoAwesome, MaterialTheme.colorScheme.primary, 22.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(text + ".".repeat(phase.toInt() + 1), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
+}
+
+/** Placeholder tile/row shown while smart search ranks results. */
+@Composable
+fun SkeletonItem(grid: Boolean) {
+    if (grid) {
+        Column(Modifier.clip(MaterialTheme.shapes.medium).padding(6.dp)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).shimmer())
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth(0.7f).height(10.dp).clip(CircleShape).shimmer())
+        }
+    } else {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).shimmer())
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth(0.6f).height(12.dp).clip(CircleShape).shimmer())
+                Spacer(Modifier.height(8.dp))
+                Box(Modifier.fillMaxWidth(0.35f).height(10.dp).clip(CircleShape).shimmer())
+            }
         }
     }
 }

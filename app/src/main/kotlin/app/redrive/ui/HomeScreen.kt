@@ -19,6 +19,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Face
 import app.redrive.smart.SmartModel
 import app.redrive.smart.SmartPrefs
 import androidx.compose.foundation.background
@@ -104,6 +105,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -112,6 +115,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import app.redrive.storage.Backends
 import app.redrive.storage.Entry
@@ -122,6 +126,7 @@ import app.redrive.smart.SmartIndex
 import app.redrive.smart.SmartSearch
 import app.redrive.smart.SmartWorker
 import app.redrive.sync.SyncPrefs
+import app.redrive.sync.UploadProgress
 import app.redrive.telegram.Telegram
 import app.redrive.ui.theme.BrandGradient
 import kotlinx.coroutines.CancellationException
@@ -140,6 +145,12 @@ private fun displayName(ctx: Context, uri: Uri): String =
         if (it.moveToFirst()) it.getString(0) else null
     } ?: "file_${System.currentTimeMillis()}"
 
+private fun uriSize(ctx: Context, uri: Uri): Long =
+    if (uri.scheme == "file") File(uri.path ?: "").length()
+    else ctx.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
+        if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L
+    } ?: 0L
+
 private fun join(folder: String, name: String) = listOf(folder, name).filter { it.isNotEmpty() }.joinToString("/")
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -152,6 +163,7 @@ fun HomeScreen(
     onSharesHandled: () -> Unit,
     onSettings: () -> Unit,
     onOpenSync: () -> Unit,
+    onOpenPeople: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -182,9 +194,32 @@ fun HomeScreen(
     val smartIndex = remember { SmartIndex(ctx) }
     var askModel by remember { mutableStateOf(!SmartModel.ready(ctx) && !SmartPrefs.consented(store)) }
     val gridState = rememberLazyGridState()
+    // Passcode: unlock when GitHub holds an encrypted index this phone can't read yet; otherwise
+    // offer once to set one (so faces, names and text can sync encrypted).
+    var unlockDismissed by remember { mutableStateOf(false) }
+    var passMode by remember {
+        mutableStateOf(
+            when {
+                app.redrive.smart.IndexCrypto.needsPasscode(store) -> PasscodeMode.Unlock
+                SmartModel.ready(ctx) && app.redrive.smart.IndexCrypto.key(store) == null && store.get("idx_prompted") == null &&
+                    store.get("gh_owner") != null -> PasscodeMode.Set
+                else -> null
+            }
+        )
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5000)
+            if (passMode == null && !unlockDismissed && app.redrive.smart.IndexCrypto.needsPasscode(store)) passMode = PasscodeMode.Unlock
+        }
+    }
+    // The staggered entrance plays once per screen visit; items scrolled into view later just appear.
+    var intro by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(1400); intro = false }
     val fabExpanded by remember { derivedStateOf { gridState.firstVisibleItemIndex == 0 } }
     var smart by remember { mutableStateOf<SmartSearch.Result?>(null) }
     var smartNote by remember { mutableStateOf<String?>(null) }
+    var smartBusy by remember { mutableStateOf(false) }
 
     suspend fun reindex() {
         try {
@@ -211,14 +246,18 @@ fun HomeScreen(
     }
 
     suspend fun uploadUris(uris: List<Uri>, folder: String) {
-        uris.forEachIndexed { i, uri ->
-            busy = if (uris.size > 1) "Uploading ${i + 1} of ${uris.size}…" else "Uploading…"
-            val name = displayName(ctx, uri)
-            val staged = withContext(Dispatchers.IO) { Backends.stage(ctx, name) { ctx.contentResolver.openInputStream(uri)!! } }
-            try {
-                backend.upload(join(folder, name), staged)
-            } finally {
-                Backends.unstage(staged)
+        val sizes = withContext(Dispatchers.IO) { uris.map { uriSize(ctx, it) } }
+        UploadProgress.track(if (folder == "Inbox") "Shared files" else "Upload", uris.size, sizes.sum()) { batch ->
+            uris.forEachIndexed { i, uri ->
+                busy = if (uris.size > 1) "Uploading ${i + 1} of ${uris.size}…" else "Uploading…"
+                val name = displayName(ctx, uri)
+                val staged = withContext(Dispatchers.IO) { Backends.stage(ctx, name) { ctx.contentResolver.openInputStream(uri)!! } }
+                try {
+                    backend.upload(join(folder, name), staged)
+                } finally {
+                    UploadProgress.fileDone(batch, staged.length())
+                    Backends.unstage(staged)
+                }
             }
         }
         reindex()
@@ -255,8 +294,10 @@ fun HomeScreen(
         val q = query.trim()
         if (q.length < 2) return@LaunchedEffect
         delay(400)
+        smartBusy = true
         try {
             smart = SmartSearch.search(ctx, smartIndex, q)
+            smartBusy = false
             smartNote = "Looking through older photos…"
             if (SmartSearch.loadOlder(ctx, smartIndex)) smart = SmartSearch.search(ctx, smartIndex, q)
         } catch (e: CancellationException) {
@@ -264,6 +305,8 @@ fun HomeScreen(
         } catch (e: Exception) {
             smartNote = "Smart search: ${e.message}"
             return@LaunchedEffect
+        } finally {
+            smartBusy = false
         }
         smartNote = null
     }
@@ -287,7 +330,9 @@ fun HomeScreen(
         val f = cameraFile
         cameraFile = null
         if (ok && f != null) run("Uploading photo…") {
-            try { backend.upload(join("Camera", f.name), f) } finally { f.delete() }
+            UploadProgress.track("Photo", 1, f.length()) { batch ->
+                try { backend.upload(join("Camera", f.name), f) } finally { UploadProgress.fileDone(batch, f.length()); f.delete() }
+            }
             reindex(); refresh++
             SmartWorker.kick(ctx)
             snackbar.showSnackbar("Photo saved to Camera")
@@ -320,37 +365,21 @@ fun HomeScreen(
     }
 
     val atRoot = path.isEmpty() && query.isBlank() && category == null
-    val uploads = transfers.values.filter { it.upload }
 
     Scaffold(
         topBar = {
-          AnimatedContent(
-              targetState = searching,
-              transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
-              label = "topbar",
-          ) { isSearching ->
-            if (isSearching) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                TopAppBar(
-                    navigationIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Close search") } },
-                    title = {
-                        TextField(
-                            query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus),
-                            placeholder = { Text("Search your whole drive") }, singleLine = true,
-                            colors = TextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
-                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                            ),
-                        )
-                    },
-                    actions = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
-                )
-            } else {
+          run {
+            run {
                 TopAppBar(
                     navigationIcon = {
-                        if (path.isNotEmpty() || category != null) {
-                            IconButton({ if (category != null) category = null else path = path.substringBeforeLast('/', "") }) {
+                        if (!searching && (path.isNotEmpty() || category != null)) {
+                            IconButton({
+                                when {
+                                    searching -> { searching = false; query = "" }
+                                    category != null -> category = null
+                                    else -> path = path.substringBeforeLast('/', "")
+                                }
+                            }) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
                             }
                         } else {
@@ -366,7 +395,8 @@ fun HomeScreen(
                                 },
                                 label = "title",
                             ) { title ->
-                                Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (title == "reDrive") Wordmark(19.sp)
+                                else Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (path.contains('/')) {
                                 Text("/$path", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -374,7 +404,7 @@ fun HomeScreen(
                         }
                     },
                     actions = {
-                        if (!atRoot) IconButton({ searching = true }) { Icon(Icons.Rounded.Search, "Search") }
+                        if (!atRoot && !searching) IconButton({ searching = true }) { Icon(Icons.Rounded.Search, "Search") }
                         IconButton({ grid = !grid; store.put("view_grid", if (grid) "1" else "0") }) {
                             Icon(if (grid) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, "Change view")
                         }
@@ -387,6 +417,8 @@ fun HomeScreen(
         floatingActionButton = {
             if (!searching && category == null) {
                 ExtendedFloatingActionButton(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     expanded = fabExpanded,
                     onClick = { showCreate = true },
                     icon = { Icon(Icons.Rounded.Add, null) },
@@ -395,7 +427,6 @@ fun HomeScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { if (uploads.isNotEmpty()) TransferBar(uploads) },
     ) { pad ->
         PullToRefreshBox(
             isRefreshing = refreshing,
@@ -403,6 +434,16 @@ fun HomeScreen(
             modifier = Modifier.padding(pad).fillMaxSize(),
         ) {
             Column(Modifier.fillMaxSize()) {
+                androidx.compose.animation.AnimatedVisibility(visible = searching || (path.isEmpty() && category == null)) {
+                    SearchField(
+                        query = query,
+                        onQuery = { query = it },
+                        active = searching,
+                        onActivate = { searching = true },
+                        onClose = { searching = false; query = "" },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp).appear(30, intro),
+                    )
+                }
                 if (busy != null || loading) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     busy?.let {
@@ -419,15 +460,30 @@ fun HomeScreen(
                 ) {
                     val full: (androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope.() -> GridItemSpan) = { GridItemSpan(maxLineSpan) }
                     if (atRoot) {
-                        item(span = full) { SearchPill({ searching = true }, Modifier.appear(0)) }
-                        item(span = full) { Box(Modifier.appear(70)) { StorageCard(stats) } }
-                        item(span = full) { Box(Modifier.appear(140)) { BackupCard(store, onOpenSync) } }
+                        item(span = full) { Box(Modifier.appear(70, intro)) { StorageCard(stats) } }
+                        item(span = full) { Box(Modifier.appear(140, intro)) { BackupCard(store, onOpenSync) } }
                     }
                     if (path.isEmpty() && query.isBlank()) {
-                        item(span = full) { Box(Modifier.appear(210)) { CategoryRow(category) { category = if (category == it) null else it } } }
+                        item(span = full) { Box(Modifier.appear(210, intro)) { CategoryRow(category, onOpenPeople) { category = if (category == it) null else it } } }
                     }
                     if (searching) {
                         item(span = full) { SmartStatus(smartIndex, smartNote) }
+                        smart?.hint?.let { h ->
+                            item(span = full, key = "hint") {
+                                Row(
+                                    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.primaryContainer)
+                                        .clickable(onClick = onOpenPeople).padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Rounded.Face, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(h, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Text("Open People", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                                    }
+                                }
+                            }
+                        }
                     }
                     if ((query.isNotBlank() && entries.isNotEmpty()) || category != null) {
                         item(span = full) {
@@ -446,7 +502,7 @@ fun HomeScreen(
                         val shown = entries.map { it.id }.toSet()
                         hits.filter { it.id !in shown }
                     }
-                    if (entries.isEmpty() && !loading && smartHits.isEmpty()) {
+                    if (entries.isEmpty() && !loading && smartHits.isEmpty() && !smartBusy && smart?.hint == null) {
                         item(span = full) {
                             EmptyState(
                                 searching = query.isNotBlank() || category != null,
@@ -460,10 +516,14 @@ fun HomeScreen(
                     }
                     itemsIndexed(entries, key = { _, e -> e.id }) { i, e ->
                         val showPath = query.isNotBlank() || category != null
-                        Box(Modifier.animateItem().appear(if (i < 14) 260 + i * 40 else 0)) {
+                        Box(Modifier.animateItem().appear(260 + i * 40, intro && i < 14)) {
                             if (grid) FileTile(e, onClick = { openEntry(e) }, onMore = { selected = e })
                             else FileRow(e, showPath, onClick = { openEntry(e) }, onMore = { selected = e })
                         }
+                    }
+                    if (query.isNotBlank() && smartBusy) {
+                        item(span = full, key = "thinking") { Box(Modifier.animateItem()) { ThinkingRow("Searching by meaning") } }
+                        items(6, key = { "skeleton$it" }) { Box(Modifier.animateItem()) { SkeletonItem(grid) } }
                     }
                     if (query.isNotBlank() && smartHits.isNotEmpty()) {
                         item(span = full) {
@@ -475,9 +535,9 @@ fun HomeScreen(
                             }
                         }
                         itemsIndexed(smartHits, key = { _, e -> "smart:" + e.id }) { i, e ->
-                            Box(Modifier.animateItem().appear(if (i < 14) i * 45 else 0)) {
+                            Box(Modifier.animateItem().appear(i * 45, i < 14)) {
                                 if (grid) FileTile(e, onClick = { openEntry(e) }, onMore = { selected = e })
-                                else FileRow(e, true, onClick = { openEntry(e) }, onMore = { selected = e })
+                                else FileRow(e, true, onClick = { openEntry(e) }, onMore = { selected = e }, note = smart?.snippets?.get(e.id))
                             }
                         }
                     }
@@ -487,6 +547,12 @@ fun HomeScreen(
     }
 
     if (askModel) ModelPrompt(store, onDone = { askModel = false })
+    else passMode?.let { m ->
+        PasscodeDialog(m, store) {
+            if (m == PasscodeMode.Set) store.put("idx_prompted", "1") else unlockDismissed = true
+            passMode = null
+        }
+    }
 
     if (showCreate) {
         ModalBottomSheet(onDismissRequest = { showCreate = false }) {
@@ -607,48 +673,71 @@ fun HomeScreen(
 private fun StorageCard(stats: List<LocalIndex.SourceStat>) {
     val total = stats.sumOf { it.bytes }
     val files = stats.sumOf { it.files }
-    val colors = mapOf("tg-media" to Color.White, "tg-docs" to Color(0xFFFDE68A), "gh" to Color(0xFFA7F3D0))
-    // The total counts up and the bar grows when the card appears or the numbers change.
+    val accent = app.redrive.ui.theme.Accent
+    // The card is a tin filling sideways toward the next milestone (1 GB, 5 GB, 10 GB …).
+    val milestone = listOf(1L, 5L, 10L, 25L, 50L, 100L, 250L, 500L, 1000L, 2000L, 5000L)
+        .map { it * 1024L * 1024 * 1024 }.firstOrNull { it >= total * 1.15 } ?: (total * 2).coerceAtLeast(1)
+    val level = animateFloatAsState((total.toFloat() / milestone).coerceIn(0.05f, 0.95f), tween(1600), label = "level")
     val shownBytes by animateFloatAsState(total.toFloat(), tween(1200), label = "bytes")
-    val grow by animateFloatAsState(if (total > 0) 1f else 0f, tween(1400, delayMillis = 200), label = "bar")
-    val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
-    val shift by drift.animateFloat(
-        0f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(tween(6000), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "shift",
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "tin")
+    val phase = t.animateFloat(
+        0f, (2 * Math.PI).toFloat(),
+        androidx.compose.animation.core.infiniteRepeatable(tween(6400, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "phase",
     )
-    val gradient = androidx.compose.ui.graphics.Brush.linearGradient(
-        listOf(Color(0xFF4F46E5), Color(0xFF6366F1), Color(0xFF0EA5E9)),
-        start = androidx.compose.ui.geometry.Offset(shift * 600f, 0f),
-        end = androidx.compose.ui.geometry.Offset(900f + shift * 600f, 700f),
+    val tilt = t.animateFloat(
+        -1f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(tween(4600, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "tilt",
     )
-    Column(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(gradient).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Cloud, null, tint = Color.White)
-            Spacer(Modifier.width(8.dp))
-            Text("Your cloud", color = Color.White, style = MaterialTheme.typography.titleMedium)
-        }
-        Text(formatSize(shownBytes.toLong()), color = Color.White, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-        Text(
-            "$files file${if (files == 1) "" else "s"} · Telegram storage is free, up to 2 GB per file",
-            color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall,
-        )
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-            Row(Modifier.fillMaxWidth(grow.coerceIn(0.001f, 1f)).height(8.dp).clip(CircleShape)) {
-                stats.filter { it.bytes > 0 }.forEach { s ->
-                    Box(Modifier.weight(s.bytes.toFloat()).fillMaxSize().background(colors[s.source] ?: Color.White))
+    Box(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surfaceContainer)
+            .drawBehind {
+                // Everything animated is read here, in the draw phase: the card itself never recomposes.
+                val w = size.width
+                val h = size.height
+                fun front(offset: Float, amp: Float) = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(0f, 0f)
+                    val steps = 48
+                    for (k in 0..steps) {
+                        val y = h * k / steps
+                        val v = y / h
+                        val x = level.value * w +
+                            amp * kotlin.math.sin(phase.value + offset + v * 7.5f) +
+                            amp * 0.45f * kotlin.math.sin(2f * phase.value + offset * 1.7f + v * 13f) +
+                            tilt.value * amp * 1.4f * (v - 0.5f) * 2f
+                        lineTo(x, y)
+                    }
+                    lineTo(0f, h)
+                    close()
                 }
+                drawPath(front(1.9f, 12.dp.toPx()), accent.copy(alpha = 0.10f))
+                drawPath(front(0f, 8.dp.toPx()), accent.copy(alpha = 0.20f))
             }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-            stats.sortedByDescending { it.bytes }.forEach { s ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(colors[s.source] ?: Color.White))
-                    Spacer(Modifier.width(6.dp))
-                    Text("${sourceLabel(s.source)} ${formatSize(s.bytes)}", color = Color.White, style = MaterialTheme.typography.labelMedium)
+            .padding(20.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "YOUR CLOUD", style = MaterialTheme.typography.labelMedium, letterSpacing = 2.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                formatSize(shownBytes.toLong()),
+                fontFamily = app.redrive.ui.theme.DisplayWide, fontSize = 38.sp, letterSpacing = 1.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                "$files file${if (files == 1) "" else "s"} · ${(total * 100 / milestone)}% of ${formatSize(milestone)} · Telegram is free, 2 GB per file",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val dots = mapOf("tg-media" to accent, "tg-docs" to accent.copy(alpha = 0.5f), "gh" to MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 6.dp).horizontalScroll(rememberScrollState())) {
+                stats.sortedByDescending { it.bytes }.forEach { s ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(dots[s.source] ?: accent))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${sourceLabel(s.source)} ${formatSize(s.bytes)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
         }
@@ -683,17 +772,31 @@ private fun BackupCard(store: SecureStore, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun CategoryRow(selected: Category?, onSelect: (Category) -> Unit) {
+private fun CategoryRow(selected: Category?, onPeople: () -> Unit, onSelect: (Category) -> Unit) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        FilterChip(
+            selected = false,
+            onClick = onPeople,
+            label = { Text("People") },
+            leadingIcon = { Icon(Icons.Rounded.Face, null, Modifier.size(FilterChipDefaults.IconSize)) },
+            colors = FilterChipDefaults.filterChipColors(iconColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        )
         Category.entries.forEach { c ->
             FilterChip(
                 selected = selected == c,
                 onClick = { onSelect(c) },
                 label = { Text(c.label) },
                 leadingIcon = { Icon(c.icon, null, Modifier.size(FilterChipDefaults.IconSize)) },
+                // Keep the accent for state, not decoration: grey icons, ink chip when selected.
+                colors = FilterChipDefaults.filterChipColors(
+                    iconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
             )
         }
     }
@@ -701,7 +804,7 @@ private fun CategoryRow(selected: Category?, onSelect: (Category) -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FileRow(e: Entry, showPath: Boolean, onClick: () -> Unit, onMore: () -> Unit) {
+private fun FileRow(e: Entry, showPath: Boolean, onClick: () -> Unit, onMore: () -> Unit, note: String? = null) {
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
             .combinedClickable(onClick = onClick, onLongClick = onMore)
@@ -721,6 +824,23 @@ private fun FileRow(e: Entry, showPath: Boolean, onClick: () -> Unit, onMore: ()
                 ).joinToString(" · ")
             }
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Text found inside the file, with the matched words in orange.
+            note?.let { n ->
+                Text(
+                    androidx.compose.ui.text.buildAnnotatedString {
+                        var rest = n
+                        while (rest.isNotEmpty()) {
+                            val a = rest.indexOf('['); val b = rest.indexOf(']', a + 1)
+                            if (a < 0 || b < 0) { append(rest); break }
+                            append(rest.substring(0, a))
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = app.redrive.ui.theme.Accent, fontWeight = FontWeight.SemiBold))
+                            append(rest.substring(a + 1, b)); pop()
+                            rest = rest.substring(b + 1)
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         IconButton(onMore) { Icon(Icons.Rounded.MoreVert, "More", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
@@ -780,25 +900,6 @@ private fun SheetAction(icon: ImageVector, title: String, subtitle: String?, dan
         Column {
             Text(title, color = color, style = MaterialTheme.typography.bodyLarge)
             subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-    }
-}
-
-@Composable
-private fun TransferBar(uploads: List<Telegram.Transfer>) {
-    val done = uploads.sumOf { it.done }
-    val total = uploads.sumOf { it.total }.coerceAtLeast(1)
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.CloudUpload, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    "Uploading ${uploads.size} file${if (uploads.size > 1) "s" else ""} · ${formatSize(done)} of ${formatSize(total)}",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
         }
     }
 }

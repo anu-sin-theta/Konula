@@ -28,6 +28,10 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Face
+import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Place
@@ -73,6 +77,7 @@ import app.redrive.smart.SmartPrefs
 import app.redrive.smart.SmartWorker
 import app.redrive.storage.SecureStore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Settings: smart search (models, schedule), backup, accounts, storage, about. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +88,8 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onAccounts: () -> Unit,
     onOpenSync: () -> Unit,
+    themeMode: String = "light",
+    onThemeMode: (String) -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -92,6 +99,7 @@ fun SettingsScreen(
     var showModels by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
     var askDownload by remember { mutableStateOf(false) }
+    var setPass by remember { mutableStateOf(false) }
     var hour by remember { mutableStateOf(SmartPrefs.hour(store)) }
     var minute by remember { mutableStateOf(SmartPrefs.minute(store)) }
     var charging by remember { mutableStateOf(SmartPrefs.chargingOnly(store)) }
@@ -118,11 +126,11 @@ fun SettingsScreen(
             item { SmartStatus(index) }
             if (!ready) {
                 item {
-                    Row2(Icons.Rounded.Download, Color(0xFF6366F1), "Download smart search model", "${formatSize(SmartModel.spec(ctx).size)} · one time") { askDownload = true }
+                    Row2(Icons.Rounded.Download, MaterialTheme.colorScheme.onSurfaceVariant, "Download smart search model", "${formatSize(SmartModel.spec(ctx).size)} · one time") { askDownload = true }
                 }
             }
             item {
-                Row2(Icons.Rounded.Schedule, Color(0xFF0EA5E9), "Indexing schedule", "Every night at ${clock(hour, minute)}${if (charging) " · while charging" else ""}") { showTime = true }
+                Row2(Icons.Rounded.Schedule, MaterialTheme.colorScheme.onSurfaceVariant, "Indexing schedule", "Every night at ${clock(hour, minute)}${if (charging) " · while charging" else ""}") { showTime = true }
             }
             item {
                 val toggle = { on: Boolean -> charging = on; SmartPrefs.setChargingOnly(store, on); SmartWorker.schedule(ctx, replace = true) }
@@ -133,13 +141,22 @@ fun SettingsScreen(
                 ) { toggle(!charging) }
             }
             item {
-                Row2(Icons.Rounded.PlayArrow, Color(0xFFF59E0B), "Index now", "Process every photo that's waiting, right now") {
+                Row2(Icons.Rounded.PlayArrow, MaterialTheme.colorScheme.onSurfaceVariant, "Index now", "Process every photo that's waiting, right now") {
                     SmartWorker.kick(ctx, full = true)
                     scope.launch { snackbar.showSnackbar("Indexing started") }
                 }
             }
             item {
-                Row2(Icons.Rounded.Sync, Color(0xFF8B5CF6), "Check for model updates", "Reads models.json from GitHub") {
+                Row2(Icons.Rounded.Face, MaterialTheme.colorScheme.onSurfaceVariant, "Re-scan faces", "Find and group everyone again (names you gave are kept)") {
+                    scope.launch {
+                        withContext(kotlinx.coroutines.Dispatchers.IO) { index.resetFaces() }
+                        SmartWorker.kick(ctx, full = true)
+                        snackbar.showSnackbar("Re-scanning faces")
+                    }
+                }
+            }
+            item {
+                Row2(Icons.Rounded.Sync, MaterialTheme.colorScheme.onSurfaceVariant, "Check for model updates", "Reads models.json from GitHub") {
                     scope.launch {
                         val before = SmartModel.id(ctx)
                         val spec = ModelRegistry.refresh(ctx)
@@ -153,13 +170,30 @@ fun SettingsScreen(
                 }
             }
 
+            item { Section("Appearance") }
+            item {
+                val label = mapOf("light" to "Light", "dark" to "Dark", "system" to "Follow phone")
+                Row2(
+                    Icons.Rounded.Palette, MaterialTheme.colorScheme.onSurfaceVariant, "Theme", label[themeMode] ?: "Light",
+                    { Text(label[themeMode] ?: "Light", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
+                ) { onThemeMode(when (themeMode) { "light" -> "dark"; "dark" -> "system"; else -> "light" }) }
+            }
+            item {
+                val on = app.redrive.smart.IndexCrypto.key(store) != null
+                Row2(
+                    Icons.Rounded.Lock, MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (on) "Passcode: on" else "Set a passcode",
+                    if (on) "Faces, names and text from files sync encrypted. Tap to change."
+                    else "Needed to sync faces, names and text from files (they stay on this phone until then)",
+                ) { setPass = true }
+            }
             item { Section("Backup & accounts") }
-            item { Row2(Icons.Rounded.CloudSync, MaterialTheme.colorScheme.primary, "Backup & sync", "Gallery albums, phone folders, Wi‑Fi only", onOpenSync) }
-            item { Row2(Icons.Rounded.ManageAccounts, Color(0xFF229ED9), "Accounts", "Telegram and GitHub", onAccounts) }
+            item { Row2(Icons.Rounded.CloudSync, MaterialTheme.colorScheme.onSurfaceVariant, "Backup & sync", "Gallery albums, phone folders, Wi‑Fi only", onOpenSync) }
+            item { Row2(Icons.Rounded.ManageAccounts, MaterialTheme.colorScheme.onSurfaceVariant, "Accounts", "Telegram and GitHub", onAccounts) }
 
             item { Section("Storage") }
             item {
-                Row2(Icons.Rounded.Storage, Color(0xFF64748B), "90-day cache", "The phone keeps 90 days of search index and opened files; older index lives on GitHub and comes back when a search needs it", null)
+                Row2(Icons.Rounded.Storage, MaterialTheme.colorScheme.onSurfaceVariant, "90-day cache", "The phone keeps 90 days of search index and opened files; older index lives on GitHub and comes back when a search needs it", null)
             }
             item { Section("About") }
             item {
@@ -176,6 +210,7 @@ fun SettingsScreen(
 
     if (showModels) ModelsDialog { showModels = false }
     if (askDownload) ModelPrompt(store, onDone = { askDownload = false })
+    if (setPass) PasscodeDialog(PasscodeMode.Set, store) { setPass = false }
     if (showTime) {
         val state = rememberTimePickerState(hour, minute, is24Hour = false)
         AlertDialog(
@@ -244,6 +279,21 @@ fun ModelsDialog(onDismiss: () -> Unit) {
                     ),
                 )
                 HorizontalDivider()
+                val face = app.redrive.smart.ModelRegistry.face(ctx)
+                ModelItem(
+                    Icons.Rounded.Face, face.name, face.purpose,
+                    listOf(
+                        "Status" to if (app.redrive.smart.FaceModel.ready(ctx)) "Downloaded" else "Downloads with smart search",
+                        "Size" to formatSize(face.size), "Vector" to "${face.dim} dims per face",
+                        "Runtime" to face.runtime, "License" to face.license,
+                    ),
+                )
+                HorizontalDivider()
+                ModelItem(
+                    Icons.Rounded.TextFields, "ML Kit text & face detection", "Reads text (Latin + Devanagari) and finds faces in photos",
+                    listOf("Runs" to "On the phone; models come from Google Play services"),
+                )
+                HorizontalDivider()
                 ModelItem(
                     Icons.Rounded.Sync, "TDLib (Telegram)", "Official Telegram client library, built from source",
                     listOf("Size" to "≈18 MB, bundled", "License" to "BSL-1.0"),
@@ -290,7 +340,7 @@ fun ModelPrompt(store: SecureStore, onDone: () -> Unit) {
     PopDialog(Icons.Rounded.AutoAwesome, onDismiss = onDone) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Turn on smart search?", style = MaterialTheme.typography.headlineSmall)
-            Text("Find photos by what's in them: “sunset”, “food”, “mumbai beach 2024”.")
+            Text("Find photos by what's in them: “sunset”, “food”, “mumbai beach 2026”.")
             Text(
                 "reDrive needs a one-time download of ${spec.name} (${formatSize(spec.size)}). It runs entirely on this phone; your photos are never sent anywhere to be analysed.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -74,7 +74,7 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        HeroIcon(androidx.compose.material.icons.Icons.Rounded.Code, androidx.compose.ui.graphics.Color(0xFF6E40C9), 72.dp)
+        HeroIcon(androidx.compose.material.icons.Icons.Rounded.Code, MaterialTheme.colorScheme.onSurface, 72.dp)
         Text("Connect GitHub", style = MaterialTheme.typography.headlineSmall)
 
         when (val s = step) {
