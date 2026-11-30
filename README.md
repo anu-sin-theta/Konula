@@ -21,6 +21,24 @@ No Konula server, no subscription, no middleman.
 
 ---
 
+## Screenshots
+
+<table>
+<tr>
+<td align="center"><img src="docs/screenshots/home.png" width="190" /><br/><sub>Home</sub></td>
+<td align="center"><img src="docs/screenshots/new.png" width="190" /><br/><sub>Add</sub></td>
+<td align="center"><img src="docs/screenshots/sync.png" width="190" /><br/><sub>Backup &amp; sync</sub></td>
+<td align="center"><img src="docs/screenshots/settings.png" width="190" /><br/><sub>Settings</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/models.png" width="190" /><br/><sub>On-device models</sub></td>
+<td align="center"><img src="docs/screenshots/accounts.png" width="190" /><br/><sub>Accounts</sub></td>
+<td align="center" colspan="2"><img src="docs/screenshots/widget.png" width="300" /><br/><sub>Home-screen camera widget</sub></td>
+</tr>
+</table>
+
+---
+
 ## Features
 
 | | |
