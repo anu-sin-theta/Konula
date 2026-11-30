@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 
 /**
- * One live notification for everything reDrive is doing in the background, e.g.
+ * One live notification for everything Konula is doing in the background, e.g.
  * "Uploading 2/20 · Understanding 3/40" with "80 MB of 700 MB" and a progress bar. It updates at
  * most once a second, and every worker uses it as its foreground notification, so there is never
  * more than one.
@@ -55,7 +55,7 @@ object ActivityNotifier {
             if (uploading) "Uploading ${(upDone + 1).coerceAtMost(upTotal)}/$upTotal" else null,
             if (understanding) "Understanding ${thinkDone}/$thinkTotal" else null,
             if (downloading) "Smart search model ${(modelDone * 100 / modelTotal)}%" else null,
-        ).joinToString(" · ").ifEmpty { "reDrive is working" }
+        ).joinToString(" · ").ifEmpty { "Konula is working" }
 
         val text: String get() = when {
             uploading -> "${formatSize(bytesDone)} of ${formatSize(bytesTotal)}" + if (understanding) " · making photos searchable" else ""
@@ -82,7 +82,7 @@ object ActivityNotifier {
     private fun channel(ctx: Context) {
         ctx.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Uploads & smart search", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Live progress while reDrive uploads files and makes photos searchable"
+                description = "Live progress while Konula uploads files and makes photos searchable"
                 setShowBadge(false)
             })
     }

@@ -179,7 +179,7 @@ class ShardSync(
             val commit = ok(
                 gh.rest(
                     "POST", "git/commits",
-                    JSONObject().put("message", "reDrive: update smart index (${months.joinToString().ifEmpty { "people" }})")
+                    JSONObject().put("message", "Konula: update smart index (${months.joinToString().ifEmpty { "people" }})")
                         .put("tree", newTree).put("parents", JSONArray().put(head)),
                 )
             ).getString("sha")

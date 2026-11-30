@@ -27,7 +27,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * reCamera's outbox. Shots are written to app-private storage first (so nothing is lost offline),
+ * Konula Camera's outbox. Shots are written to app-private storage first (so nothing is lost offline),
  * then a network-constrained job sends them the moment any connection is available.
  */
 object CameraQueue {
@@ -47,7 +47,7 @@ object CameraQueue {
     fun remotePath(f: File): String =
         "reCamera/${SimpleDateFormat("yyyy-MM", Locale.US).format(Date(f.lastModified()))}/${f.name}"
 
-    /** Any network, not just Wi-Fi: the point of reCamera is that shots land in the drive right away. */
+    /** Any network, not just Wi-Fi: the point of Konula Camera is that shots land in the drive right away. */
     fun enqueue(ctx: Context) {
         val req = OneTimeWorkRequestBuilder<QueueWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -66,7 +66,7 @@ object CameraQueue {
         nm.createNotificationChannel(NotificationChannel("sync", "Backup", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(ctx, "sync")
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("reCamera")
+            .setContentTitle("Konula Camera")
             .setContentText(text)
             .setOngoing(true)
             .build()
@@ -89,7 +89,7 @@ class QueueWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         // Not connected to any store yet (or Telegram still logging in): keep the files and try again later.
         val backend = Backends.build(ctx, SecureStore(ctx)) ?: return Result.retry()
         var failed = false
-        UploadProgress.track("reCamera", files.size, files.sumOf { it.length() }) { batch ->
+        UploadProgress.track("Konula Camera", files.size, files.sumOf { it.length() }) { batch ->
             for (f in files) {
                 val size = f.length()
                 try {

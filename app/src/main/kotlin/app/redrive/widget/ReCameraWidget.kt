@@ -10,7 +10,7 @@ import android.widget.RemoteViews
 import app.redrive.R
 import app.redrive.sync.CameraQueue
 
-/** Home-screen "reCamera": one tap to shoot straight into the drive, with a live outbox count. */
+/** Home-screen "Konula Camera": one tap to shoot straight into the drive, with a live outbox count. */
 class ReCameraWidget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = update(ctx)
@@ -30,7 +30,7 @@ class ReCameraWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(ctx, ReCameraWidget::class.java))
             if (ids.isEmpty()) return
             val waiting = CameraQueue.pending(ctx).size
-            val title = android.text.SpannableString("reCamera").apply {
+            val title = android.text.SpannableString("Konula").apply {
                 setSpan(android.text.style.ForegroundColorSpan(0xFFFFB27A.toInt()), 0, 2, 0) // the pixel "re", lifted for the blue card
             }
             val views = RemoteViews(ctx.packageName, R.layout.widget_recamera).apply {

@@ -311,7 +311,7 @@ fun HomeScreen(
         smartNote = null
     }
 
-    // Files shared into reDrive from other apps land in Inbox.
+    // Files shared into Konula from other apps land in Inbox.
     LaunchedEffect(sharedUris) {
         if (sharedUris.isNotEmpty()) {
             val list = sharedUris
@@ -389,13 +389,13 @@ fun HomeScreen(
                     title = {
                         Column {
                             AnimatedContent(
-                                targetState = category?.label ?: path.substringAfterLast('/').ifEmpty { "reDrive" },
+                                targetState = category?.label ?: path.substringAfterLast('/').ifEmpty { "Konula" },
                                 transitionSpec = {
                                     (slideInHorizontally { it / 3 } + fadeIn()) togetherWith (slideOutHorizontally { -it / 3 } + fadeOut())
                                 },
                                 label = "title",
                             ) { title ->
-                                if (title == "reDrive") Wordmark(19.sp)
+                                if (title == "Konula") Wordmark(19.sp)
                                 else Text(title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             if (path.contains('/')) {
@@ -570,7 +570,7 @@ fun HomeScreen(
                 SheetAction(Icons.Rounded.CloudSync, "Backup & sync", "Gallery albums and phone folders") { showCreate = false; onOpenSync() }
                 val widgets = android.appwidget.AppWidgetManager.getInstance(ctx)
                 if (widgets.isRequestPinAppWidgetSupported) {
-                    SheetAction(Icons.Rounded.Widgets, "Add reCamera widget", "One tap on your home screen shoots straight into reDrive, even offline") {
+                    SheetAction(Icons.Rounded.Widgets, "Add Konula Camera widget", "One tap on your home screen shoots straight into Konula, even offline") {
                         showCreate = false
                         widgets.requestPinAppWidget(android.content.ComponentName(ctx, app.redrive.widget.ReCameraWidget::class.java), null, null)
                     }

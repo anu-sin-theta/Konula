@@ -180,12 +180,12 @@ fun HeroIcon(icon: ImageVector, color: Color, size: Dp = 64.dp) {
     }
 }
 
-/** The reDrive wordmark: a retro pixel "re" in solid orange, then "DRIVE" set wide. [size] is the cap size. */
+/** The Konula wordmark: a retro pixel "ko" in solid orange, then "NULA" set wide. [size] is the cap size. */
 @Composable
 fun Wordmark(size: androidx.compose.ui.unit.TextUnit = 20.sp, modifier: Modifier = Modifier) {
     androidx.compose.foundation.layout.Row(modifier, verticalAlignment = Alignment.Bottom) {
         androidx.compose.material3.Text(
-            "re",
+            "ko",
             fontFamily = app.redrive.ui.theme.Pixel,
             fontSize = size,
             color = app.redrive.ui.theme.RetroOrange,
@@ -195,7 +195,7 @@ fun Wordmark(size: androidx.compose.ui.unit.TextUnit = 20.sp, modifier: Modifier
         )
         androidx.compose.foundation.layout.Spacer(Modifier.size(3.dp))
         androidx.compose.material3.Text(
-            "DRIVE",
+            "NULA",
             fontFamily = app.redrive.ui.theme.DisplayWide,
             fontSize = size * 1.05f,
             letterSpacing = (0.22f * size.value).sp,

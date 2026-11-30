@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "reDrive"
+rootProject.name = "Konula"
 include(":app")

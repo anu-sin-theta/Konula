@@ -46,7 +46,7 @@ import java.util.Locale
 private enum class Screen { Browser, Accounts, Telegram, GitHub, Sync, Settings, People }
 
 class MainActivity : ComponentActivity() {
-    /** Files shared into reDrive from other apps, waiting to be uploaded. */
+    /** Files shared into Konula from other apps, waiting to be uploaded. */
     private var shared by mutableStateOf<List<Uri>>(emptyList())
 
     private fun handleShare(intent: Intent?) {
@@ -78,7 +78,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleShare(intent)
-        // Kick the reCamera outbox in case shots are still waiting (e.g. after a reboot).
+        // Kick the Konula Camera outbox in case shots are still waiting (e.g. after a reboot).
         if (CameraQueue.pending(this).isNotEmpty()) CameraQueue.enqueue(this)
         ReCameraWidget.update(this)
         app.redrive.sync.ActivityNotifier.start(this)

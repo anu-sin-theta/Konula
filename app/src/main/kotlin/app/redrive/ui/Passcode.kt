@@ -55,7 +55,7 @@ fun PasscodeDialog(mode: PasscodeMode, store: SecureStore, onDone: () -> Unit) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 when {
-                    mode == PasscodeMode.Unlock -> "Enter your reDrive passcode"
+                    mode == PasscodeMode.Unlock -> "Enter your Konula passcode"
                     changing -> "Change passcode"
                     else -> "Protect people & text"
                 },

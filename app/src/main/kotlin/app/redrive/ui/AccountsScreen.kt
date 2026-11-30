@@ -77,7 +77,7 @@ fun AccountsScreen(
             Icon(Icons.Rounded.Lock, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(6.dp))
             Text(
-                "Keys and sessions stay encrypted on this phone. No reDrive server.",
+                "Keys and sessions stay encrypted on this phone. No Konula server.",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

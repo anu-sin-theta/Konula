@@ -198,10 +198,10 @@ fun SettingsScreen(
             item { Section("About") }
             item {
                 Text(
-                    "reDrive ${BuildConfig.VERSION_NAME} · github.com/anu-sin-theta/reDrive",
+                    "Konula ${BuildConfig.VERSION_NAME} · github.com/anu-sin-theta/Konula",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 8.dp).clickable {
-                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/anu-sin-theta/reDrive")))
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/anu-sin-theta/Konula")))
                     },
                 )
             }
@@ -342,7 +342,7 @@ fun ModelPrompt(store: SecureStore, onDone: () -> Unit) {
             Text("Turn on smart search?", style = MaterialTheme.typography.headlineSmall)
             Text("Find photos by what's in them: “sunset”, “food”, “mumbai beach 2026”.")
             Text(
-                "reDrive needs a one-time download of ${spec.name} (${formatSize(spec.size)}). It runs entirely on this phone; your photos are never sent anywhere to be analysed.",
+                "Konula needs a one-time download of ${spec.name} (${formatSize(spec.size)}). It runs entirely on this phone; your photos are never sent anywhere to be analysed.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(Modifier.clip(MaterialTheme.shapes.small).clickable { mobile = !mobile }, verticalAlignment = Alignment.CenterVertically) {

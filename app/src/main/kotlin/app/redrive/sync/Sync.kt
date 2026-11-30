@@ -284,7 +284,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         nm.createNotificationChannel(NotificationChannel("sync", "Backup", NotificationManager.IMPORTANCE_LOW))
         val n = Notification.Builder(applicationContext, "sync")
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("reDrive is backing up")
+            .setContentTitle("Konula is backing up")
             .setOngoing(true)
             .build()
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)

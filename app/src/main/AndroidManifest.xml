@@ -28,7 +28,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- "Share -> reDrive" from any app saves into the Inbox folder. -->
+            <!-- "Share -> Konula" from any app saves into the Inbox folder. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
@@ -46,7 +46,7 @@
         <uses-native-library android:name="libvndksupport.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
-        <!-- reCamera: widget + invisible camera launcher. -->
+        <!-- Konula Camera: widget + invisible camera launcher. -->
         <activity
             android:name=".widget.CameraActivity"
             android:excludeFromRecents="true"
@@ -57,7 +57,7 @@
         <receiver
             android:name=".widget.ReCameraWidget"
             android:exported="true"
-            android:label="reCamera">
+            android:label="Konula Camera">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

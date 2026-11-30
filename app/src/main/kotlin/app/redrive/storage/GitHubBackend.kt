@@ -93,7 +93,7 @@ class GitHubBackend(
 
     private suspend fun put(path: String, bytes: ByteArray) {
         val body = JSONObject()
-            .put("message", "reDrive: upload $path")
+            .put("message", "Konula: upload $path")
             .put("content", Base64.encodeToString(bytes, Base64.NO_WRAP))
             .put("branch", branch)
         shaOf(path)?.let { body.put("sha", it) }
@@ -116,7 +116,7 @@ class GitHubBackend(
 
     private suspend fun deleteFile(path: String, sha: String) {
         val body = JSONObject()
-            .put("message", "reDrive: delete $path")
+            .put("message", "Konula: delete $path")
             .put("sha", sha)
             .put("branch", branch)
         call("DELETE", "$base/contents/${enc(path)}", body).ensureOk()

@@ -11,7 +11,7 @@ import java.io.File
 
 /**
  * Invisible activity behind the widget: opens the phone's camera, drops each shot into the
- * reCamera queue, and reopens the camera so you can keep shooting. Back in the camera ends it.
+ * Konula Camera queue, and reopens the camera so you can keep shooting. Back in the camera ends it.
  */
 class CameraActivity : ComponentActivity() {
     private var pending: File? = null
@@ -50,7 +50,7 @@ class CameraActivity : ComponentActivity() {
         if (ok && f != null && f.length() > 0) {
             CameraQueue.enqueue(this)
             ReCameraWidget.update(this)
-            Toast.makeText(this, "Saved to reDrive", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved to Konula", Toast.LENGTH_SHORT).show()
             shoot()
         } else {
             f?.delete()

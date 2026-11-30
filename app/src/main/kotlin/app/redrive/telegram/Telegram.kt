@@ -25,8 +25,11 @@ import kotlin.coroutines.resumeWithException
 
 /** Process-wide TDLib session: login state machine, request helper, and the two storage channels. */
 object Telegram {
-    const val MEDIA_TITLE = "reDrive Media"
-    const val DOCS_TITLE = "reDrive Docs"
+    const val MEDIA_TITLE = "Konula Media"
+    const val DOCS_TITLE = "Konula Docs"
+    // The app used to be called reDrive; channels made back then are found by their old titles and renamed.
+    private const val LEGACY_MEDIA_TITLE = "reDrive Media"
+    private const val LEGACY_DOCS_TITLE = "reDrive Docs"
 
     sealed interface Auth {
         data object Initializing : Auth
@@ -237,19 +240,28 @@ object Telegram {
         suspend fun exists(id: Long) = runCatching { call(TdApi.GetChat(id)) }.isSuccess
         val m = store.get("tg_media")?.toLongOrNull()
         val d = store.get("tg_docs")?.toLongOrNull()
-        if (m != null && d != null && exists(m) && exists(d)) return Channels(m, d)
+        suspend fun retitle(id: Long, title: String) {
+            val chat = runCatching { call(TdApi.GetChat(id)) }.getOrNull() ?: return
+            if (chat.title != title) runCatching { call(TdApi.SetChatTitle(id, title)) }
+        }
+        if (m != null && d != null && exists(m) && exists(d)) {
+            retitle(m, MEDIA_TITLE); retitle(d, DOCS_TITLE)
+            return Channels(m, d)
+        }
 
         runCatching { call(TdApi.LoadChats(TdApi.ChatListMain(), 200)) }
         val ids = runCatching { call(TdApi.GetChats(TdApi.ChatListMain(), 200)).chatIds }.getOrDefault(LongArray(0))
         val channels = ids.toList().mapNotNull { runCatching { call(TdApi.GetChat(it)) }.getOrNull() }
             .filter { (it.type as? TdApi.ChatTypeSupergroup)?.isChannel == true }
 
-        suspend fun findOrCreate(title: String): Long =
-            channels.firstOrNull { it.title == title }?.id
-                ?: call(TdApi.CreateNewSupergroupChat(title, false, true, "reDrive private storage", null, 0, false)).id
+        suspend fun findOrCreate(title: String, legacy: String): Long {
+            channels.firstOrNull { it.title == title }?.let { return it.id }
+            channels.firstOrNull { it.title == legacy }?.let { retitle(it.id, title); return it.id }
+            return call(TdApi.CreateNewSupergroupChat(title, false, true, "Konula private storage", null, 0, false)).id
+        }
 
-        val media = findOrCreate(MEDIA_TITLE)
-        val docs = findOrCreate(DOCS_TITLE)
+        val media = findOrCreate(MEDIA_TITLE, LEGACY_MEDIA_TITLE)
+        val docs = findOrCreate(DOCS_TITLE, LEGACY_DOCS_TITLE)
         store.put("tg_media", media.toString())
         store.put("tg_docs", docs.toString())
         Channels(media, docs)

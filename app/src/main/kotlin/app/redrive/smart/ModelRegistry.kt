@@ -9,12 +9,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Where the on-device models come from. The list lives in `models.json` in the reDrive GitHub repo,
+ * Where the on-device models come from. The list lives in `models.json` in the Konula GitHub repo,
  * so a moved URL or a new model is a one-line change there, no app update. The last good copy is
  * cached on the phone; the built-in entries are only for a first run with no network.
  */
 object ModelRegistry {
-    const val URL_ = "https://raw.githubusercontent.com/anu-sin-theta/reDrive/main/models.json"
+    const val URL_ = "https://raw.githubusercontent.com/anu-sin-theta/Konula/main/models.json"
     const val EMBEDDING = "embedding"
     const val FACE = "face"
 
@@ -45,7 +45,7 @@ object ModelRegistry {
             license = "Apache-2.0",
             homepage = "https://huggingface.co/google/embeddinggemma-2",
             urls = listOf(
-                "https://github.com/anu-sin-theta/reDrive/releases/download/models-v1/embeddinggemma-2-text-vision-440m.litertlm",
+                "https://github.com/anu-sin-theta/Konula/releases/download/models-v1/embeddinggemma-2-text-vision-440m.litertlm",
                 "https://huggingface.co/litert-community/embeddinggemma-2-text-vision-440m-litert-lm/resolve/main/embeddinggemma-2-text-vision-440m.litertlm",
             ),
         ),
@@ -60,7 +60,7 @@ object ModelRegistry {
             runtime = "LiteRT (TFLite)",
             license = "InsightFace non-commercial research license",
             homepage = "https://github.com/deepinsight/insightface",
-            urls = listOf("https://github.com/anu-sin-theta/reDrive/releases/download/models-v1/w600k-mbf-512.tflite"),
+            urls = listOf("https://github.com/anu-sin-theta/Konula/releases/download/models-v1/w600k-mbf-512.tflite"),
         ),
     )
 

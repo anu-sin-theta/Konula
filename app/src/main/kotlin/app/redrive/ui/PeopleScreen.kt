@@ -87,7 +87,7 @@ fun NamePersonDialog(current: String?, onSave: (String?) -> Unit, onDismiss: () 
 }
 
 /**
- * Everyone reDrive has found in your photos, grouped by face. Name a group once ("Mom") and search
+ * Everyone Konula has found in your photos, grouped by face. Name a group once ("Mom") and search
  * understands it everywhere. Merge two groups that are the same person; hide ones you don't care about.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,7 +119,7 @@ fun PeopleScreen(index: SmartIndex, onBack: () -> Unit) {
                 Spacer(Modifier.size(16.dp))
                 Text("No faces yet", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "reDrive looks for faces in your photos on this phone, mostly overnight while charging. Settings → Index now starts it right away.",
+                    "Konula looks for faces in your photos on this phone, mostly overnight while charging. Settings → Index now starts it right away.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
                 )
             }

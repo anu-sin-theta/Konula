@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * One place that knows about every upload in flight (gallery backup, folders, reCamera, manual
+ * One place that knows about every upload in flight (gallery backup, folders, Konula Camera, manual
  * uploads, shares), so the app can show a single "2/20 · 10% · 80 MB of 700 MB" progress pill.
  */
 object UploadProgress {
