@@ -174,7 +174,7 @@ cd td/example/android
 Copy `tdlib/libs/arm64-v8a/libtdjni.so` and `tdlib/java/org/drinkless/tdlib/*.java` into the app. The `.so` (~18 MB) is most of the release APK.
 </details>
 
-Developers can put defaults in `local.properties` (`telegram.apiId`, `telegram.apiHash`, `github.clientId`). Users enter their own values in the app, and nothing is baked into the APK.
+Developers can put defaults in `local.properties` (`telegram.apiId`, `telegram.apiHash`, `github.clientId`, `github.appSlug`). With a GitHub App Client ID built in, connecting GitHub is just *Login with GitHub*; without one, the app asks for the user's own Client ID. Client IDs are public identifiers, never secrets.
 
 ## Project layout
 

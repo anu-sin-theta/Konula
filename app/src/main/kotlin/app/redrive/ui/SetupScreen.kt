@@ -60,7 +60,7 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
                 val token = GitHubAuth.poll(clientId, code.dc)
                 val repos = GitHubAuth.repos(token)
                 if (repos.isEmpty()) {
-                    Step.Failed("Logged in, but the GitHub App isn't installed on any repository. Install it on your private repo and try again.")
+                    Step.Failed("Logged in, but the GitHub App isn't installed on any repository. Tap “Choose which repository Konula can use”, allow one private repo, then log in again.")
                 } else Step.Pick(token, repos)
             } catch (e: CancellationException) {
                 throw e
@@ -80,28 +80,36 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
         when (val s = step) {
             Step.Idle, is Step.Failed -> {
                 if (s is Step.Failed) Text(s.msg, color = MaterialTheme.colorScheme.error)
-                Text("Create your own GitHub App (Device Flow on, token expiry off, permission Contents: read & write), install it on your private repo, then paste its Client ID. Or skip this and use an access token below.")
-                TextButton({
-                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/apps/new")))
-                }) { Text("Open GitHub App settings") }
-                OutlinedTextField(
-                    clientIdInput, { clientIdInput = it }, label = { Text("GitHub App Client ID") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
-                )
-                run {
-                    Button({
-                        store.put("gh_client_id", clientId)
-                        scope.launch {
-                            step = try {
-                                val dc = GitHubAuth.start(clientId)
-                                clipboard.setText(AnnotatedString(dc.userCode))
-                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
-                                Step.Code(dc)
-                            } catch (e: Exception) {
-                                Step.Failed(e.message ?: "Could not start login")
-                            }
+                val builtIn = BuildConfig.GITHUB_CLIENT_ID.isNotBlank() && store.get("gh_client_id").isNullOrBlank()
+                if (builtIn) {
+                    Text("Keeps your small files and the search index in a private repo of yours. Three taps: log in, allow one repository, pick it.")
+                } else {
+                    Text("Create your own GitHub App (Device Flow on, token expiry off, permission Contents: read & write), install it on your private repo, then paste its Client ID.")
+                    TextButton({
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/settings/apps/new")))
+                    }) { Text("Open GitHub App settings") }
+                    OutlinedTextField(
+                        clientIdInput, { clientIdInput = it }, label = { Text("GitHub App Client ID") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    )
+                }
+                Button({
+                    if (!builtIn) store.put("gh_client_id", clientId)
+                    scope.launch {
+                        step = try {
+                            val dc = GitHubAuth.start(clientId)
+                            clipboard.setText(AnnotatedString(dc.userCode))
+                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
+                            Step.Code(dc)
+                        } catch (e: Exception) {
+                            Step.Failed(e.message ?: "Could not start login")
                         }
-                    }, enabled = clientId.isNotBlank()) { Text("Login with GitHub") }
+                    }
+                }, enabled = clientId.isNotBlank()) { Text("Login with GitHub") }
+                if (builtIn && BuildConfig.GITHUB_APP_SLUG.isNotBlank()) {
+                    TextButton({
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/apps/${BuildConfig.GITHUB_APP_SLUG}/installations/new")))
+                    }) { Text("Choose which repository Konula can use") }
                 }
             }
             is Step.Code -> {

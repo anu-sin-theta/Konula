@@ -22,6 +22,8 @@ android {
         versionName = "0.1.0"
         // GitHub App client ID for Device Flow; set `github.clientId=...` in local.properties.
         buildConfigField("String", "GITHUB_CLIENT_ID", "\"${localProps.getProperty("github.clientId", "")}\"")
+        // Slug of that GitHub App (github.com/apps/<slug>), used for the "choose a repository" shortcut.
+        buildConfigField("String", "GITHUB_APP_SLUG", "\"${localProps.getProperty("github.appSlug", "")}\"")
         // Telegram API credentials (https://my.telegram.org): telegram.apiId / telegram.apiHash in local.properties.
         buildConfigField("int", "TELEGRAM_API_ID", (localProps.getProperty("telegram.apiId", "0").toIntOrNull() ?: 0).toString())
         buildConfigField("String", "TELEGRAM_API_HASH", "\"${localProps.getProperty("telegram.apiHash", "")}\"")
