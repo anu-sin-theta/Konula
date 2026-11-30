@@ -101,8 +101,12 @@ class MainActivity : ComponentActivity() {
                     var gh by remember { mutableStateOf(store.githubBackend()) }
                     var tgEnabled by remember { mutableStateOf(store.get("tg_enabled") == "1") }
                     var channels by remember { mutableStateOf<Telegram.Channels?>(null) }
-                    var screen by remember {
-                        mutableStateOf(if (gh != null || tgEnabled) Screen.Browser else Screen.Accounts)
+                    // rememberSaveable: coming back from the GitHub login in the browser must not reset the screen.
+                    var screen by androidx.compose.runtime.saveable.rememberSaveable {
+                        mutableStateOf(
+                            if (app.redrive.storage.GitHubAuth.pending(store) != null || store.get("gh_token_pending") != null) Screen.GitHub
+                            else if (gh != null || tgEnabled) Screen.Browser else Screen.Accounts,
+                        )
                     }
                     val auth by Telegram.auth.collectAsState()
 

@@ -22,6 +22,19 @@ object GitHubAuth {
         val expiresIn: Int,
     )
 
+    /** The login in progress, kept so a recreated app (or a process the system killed in the browser) can resume it. */
+    fun savePending(store: SecureStore, dc: DeviceCode) {
+        store.put("gh_pending", JSONObject().put("d", dc.deviceCode).put("u", dc.userCode).put("v", dc.verificationUri)
+            .put("i", dc.interval).put("x", System.currentTimeMillis() + dc.expiresIn * 1000L).toString())
+    }
+    fun pending(store: SecureStore): DeviceCode? {
+        val j = store.get("gh_pending")?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val left = (j.optLong("x") - System.currentTimeMillis()) / 1000
+        if (left < 10) { store.remove("gh_pending"); return null }
+        return DeviceCode(j.getString("d"), j.getString("u"), j.getString("v"), j.optInt("i", 5), left.toInt())
+    }
+    fun clearPending(store: SecureStore) = store.remove("gh_pending")
+
     data class Repo(val owner: String, val name: String, val isPrivate: Boolean, val branch: String)
 
     private suspend fun request(method: String, url: String, form: Map<String, String>? = null, token: String? = null): JSONObject =
@@ -77,10 +90,15 @@ object GitHubAuth {
     suspend fun ensureDriveRepo(token: String): Repo? {
         val login = json("GET", "https://api.github.com/user", token).second.optString("login").ifBlank { return null }
         val name = "$login-Konula"
-        val have = repos(token).firstOrNull { it.name.equals(name, ignoreCase = true) && it.owner.equals(login, ignoreCase = true) }
-        if (have != null) return have
+        val all = repos(token)
+        // Respect what the user picked on GitHub: their own "<you>-Konula", or the one repository they allowed.
+        all.firstOrNull { it.name.equals(name, ignoreCase = true) && it.owner.equals(login, ignoreCase = true) }?.let { return it }
+        if (all.size == 1) return all[0]
         val installs = json("GET", "https://api.github.com/user/installations", token).second.optJSONArray("installations") ?: return null
         if (installs.length() == 0) return null
+        // Several repos allowed on purpose: let the user pick. "All repositories" (or none yet): create ours.
+        val allRepos = (0 until installs.length()).any { installs.getJSONObject(it).optString("repository_selection") == "all" }
+        if (all.size > 1 && !allRepos) return null
         val created = json(
             "POST", "https://api.github.com/user/repos", token,
             JSONObject().put("name", name).put("private", true).put("auto_init", true)

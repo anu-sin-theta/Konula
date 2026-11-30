@@ -39,6 +39,7 @@ import kotlinx.coroutines.launch
 private sealed interface Step {
     data object Idle : Step
     data class Code(val dc: GitHubAuth.DeviceCode) : Step
+    data class Install(val token: String) : Step
     data class Pick(val token: String, val repos: List<GitHubAuth.Repo>) : Step
     data class Failed(val msg: String) : Step
 }
@@ -48,7 +49,14 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var step by remember { mutableStateOf<Step>(Step.Idle) }
+    var step by remember {
+        mutableStateOf<Step>(
+            // Coming back from the browser can recreate the app: pick the pending login up again.
+            GitHubAuth.pending(store)?.let { Step.Code(it) }
+                ?: store.get("gh_token_pending")?.let { Step.Install(it) }
+                ?: Step.Idle,
+        )
+    }
     var manual by remember { mutableStateOf(false) }
     // The user's own GitHub App Client ID (public identifier, not a secret); build-time value is only a developer default.
     var clientIdInput by remember { mutableStateOf(store.get("gh_client_id") ?: BuildConfig.GITHUB_CLIENT_ID) }
@@ -59,14 +67,18 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
             step = try {
                 val token = GitHubAuth.poll(clientId, code.dc)
                 // One tap: use (or create) "<you>-Konula" so there is nothing to pick.
-                GitHubAuth.ensureDriveRepo(token)?.let { r ->
-                    onConnected(r.owner, r.name, r.branch, token)
+                GitHubAuth.clearPending(store)
+                val repo = GitHubAuth.ensureDriveRepo(token)
+                if (repo != null) {
+                    store.remove("gh_token_pending")
+                    onConnected(repo.owner, repo.name, repo.branch, token)
                     return@LaunchedEffect
                 }
                 val repos = GitHubAuth.repos(token)
                 if (repos.isEmpty()) {
-                    Step.Failed("Logged in, but the GitHub App isn't installed on any repository. Tap “Choose which repository Konula can use”, allow one private repo, then log in again.")
-                } else Step.Pick(token, repos)
+                    store.put("gh_token_pending", token)
+                    Step.Install(token)
+                } else { store.remove("gh_token_pending"); Step.Pick(token, repos) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -103,6 +115,7 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
                     scope.launch {
                         step = try {
                             val dc = GitHubAuth.start(clientId)
+                            GitHubAuth.savePending(store, dc)
                             clipboard.setText(AnnotatedString(dc.userCode))
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(dc.verificationUri)))
                             Step.Code(dc)
@@ -117,11 +130,34 @@ fun SetupScreen(store: SecureStore, onBack: () -> Unit, onConnected: (owner: Str
                     }) { Text("Choose which repository Konula can use") }
                 }
             }
+            is Step.Install -> {
+                Text("You're logged in. One more step: allow Konula on GitHub for your repository (choose “All repositories” and Konula makes <your-name>-Konula for you, or pick one private repo).")
+                Button({
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/apps/${BuildConfig.GITHUB_APP_SLUG}/installations/new")))
+                }) { Text("Open GitHub to allow a repository") }
+                Button({
+                    scope.launch {
+                        step = try {
+                            val repo = GitHubAuth.ensureDriveRepo(s.token)
+                            if (repo != null) {
+                                store.remove("gh_token_pending")
+                                onConnected(repo.owner, repo.name, repo.branch, s.token)
+                                s
+                            } else {
+                                val repos = GitHubAuth.repos(s.token)
+                                if (repos.isEmpty()) Step.Failed("Konula isn't allowed on any repository yet. Open GitHub, allow one, then tap Continue.")
+                                else { store.remove("gh_token_pending"); Step.Pick(s.token, repos) }
+                            }
+                        } catch (e: Exception) { Step.Failed(e.message ?: "Could not reach GitHub") }
+                    }
+                }) { Text("I've allowed it, continue") }
+                TextButton({ store.remove("gh_token_pending"); step = Step.Idle }) { Text("Start over") }
+            }
             is Step.Code -> {
                 Text("Enter this code on GitHub (already copied):")
                 Text(s.dc.userCode, style = MaterialTheme.typography.displaySmall)
                 Text("Waiting for approval…")
-                TextButton({ step = Step.Idle }) { Text("Cancel") }
+                TextButton({ GitHubAuth.clearPending(store); step = Step.Idle }) { Text("Cancel") }
             }
             is Step.Pick -> {
                 Text("Choose the repository to use as your drive:")
